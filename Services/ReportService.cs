@@ -151,6 +151,15 @@ public class ReportService : IReportService
         _ => throw new ArgumentOutOfRangeException(nameof(period))
     };
 
+    // Payments that only give an official back money they put up for the
+    // union (advances, BUD-020/021, and debts for a "Contribution on
+    // behalf of UASU") aren't allowances or honoraria, so they stay out
+    // of official totals. OfficialReimbursementVouchers (SQL/039) is the one
+    // definition, also used by the OfficialTotalsBy* views, so the Detail
+    // sheet and hover breakdown still sum back to the totals exactly.
+    private const string ExcludeReimbursementsFilter =
+        "NOT EXISTS (SELECT 1 FROM OfficialReimbursementVouchers r WHERE r.Voucher_ID = v.Voucher_ID)";
+
     public async Task<IEnumerable<OfficialPaymentDetail>> GetOfficialPaymentDetailAsync(ReportPeriod? period, int? year)
     {
         using var conn = _db.CreateConnection();
@@ -166,6 +175,7 @@ public class ReportService : IReportService
             INNER JOIN Payments p ON p.Payment_ID = pa.Payment_ID
             INNER JOIN Ref_Officials o ON o.OfficialID = v.Official_Link
             WHERE v.Transaction_Type = 'Expense'
+              AND {ExcludeReimbursementsFilter}
               AND (@Year IS NULL OR YEAR(v.VoucherDate) = @Year)
             ORDER BY o.FullName, v.VoucherDate;";
 
@@ -203,6 +213,7 @@ public class ReportService : IReportService
             INNER JOIN Ref_Officials o ON o.OfficialID = v.Official_Link
             LEFT JOIN Ref_BudgetCodes bc ON bc.Budget_ID = v.Budget_Link
             WHERE v.Transaction_Type = 'Expense'
+              AND {ExcludeReimbursementsFilter}
               AND (@Year IS NULL OR YEAR(v.VoucherDate) = @Year)
             GROUP BY o.OfficialID{periodGroupBy}, ISNULL(bc.Category_Name, 'Uncategorized')
             ORDER BY o.OfficialID, SUM(pa.Allocated_Amount) DESC;";
