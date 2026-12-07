@@ -12,7 +12,8 @@ public interface IHonorariaService
     Task DeleteRateAsync(string role);
 
     Task<IEnumerable<HonorariaPreviewRow>> GetPreviewAsync(string description);
-    Task<IReadOnlyList<string>> GenerateAsync(string description, DateTime voucherDate, string budgetLink);
+    Task<IReadOnlyList<string>> GenerateAsync(string description, DateTime voucherDate, string budgetLink,
+        IReadOnlyCollection<string> officialIds);
 }
 
 public class HonorariaService : IHonorariaService
@@ -82,7 +83,8 @@ public class HonorariaService : IHonorariaService
     // half-generated month behind. The Ready set is recomputed here
     // rather than taken from the page, so amounts can never be tampered
     // with from the form.
-    public async Task<IReadOnlyList<string>> GenerateAsync(string description, DateTime voucherDate, string budgetLink)
+    public async Task<IReadOnlyList<string>> GenerateAsync(string description, DateTime voucherDate, string budgetLink,
+        IReadOnlyCollection<string> officialIds)
     {
         using var conn = (SqlConnection)_db.CreateConnection();
         conn.Open();
@@ -95,14 +97,27 @@ public class HonorariaService : IHonorariaService
                 .Where(r => r.Status == "Ready")
                 .ToList();
 
+            // Only the officials ticked on the page - and each must still be
+            // Ready now (has a rate, no live voucher with this description),
+            // so a stale page can never create one twice. All or nothing.
+            var notReady = officialIds.Except(ready.Select(r => r.OfficialID)).ToList();
+            if (notReady.Count > 0)
+                throw new InvalidOperationException(
+                    "Some ticked officials can no longer be generated (no rate, or a voucher with this description already exists). Reload the preview and try again.");
+            ready = ready.Where(r => officialIds.Contains(r.OfficialID)).ToList();
+
+            // OUTPUT goes INTO a table variable: Vouchers has an INSERT
+            // trigger (SQL/035), which rules out a bare OUTPUT clause.
             const string insertSql = @"
+                DECLARE @Inserted TABLE (Voucher_ID NVARCHAR(20));
                 INSERT INTO Vouchers
                     (VoucherDate, Transaction_Type, Budget_Link, Official_Link, Amount,
                      [Description], Payee_Category, Is_Travel_Expense)
-                OUTPUT INSERTED.Voucher_ID
+                OUTPUT INSERTED.Voucher_ID INTO @Inserted
                 VALUES
                     (@VoucherDate, 'Expense', @BudgetLink, @OfficialId, @Amount,
-                     @Description, 'Official', 0);";
+                     @Description, 'Official', 0);
+                SELECT Voucher_ID FROM @Inserted;";
 
             var voucherIds = new List<string>();
             foreach (var row in ready)

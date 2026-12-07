@@ -227,6 +227,10 @@ public class ApprovedUnpaidVoucherRow
     public string? Description { get; set; }
     public string PayeeDisplay { get; set; } = string.Empty;
     public bool Is_Legacy { get; set; }
+
+    // Already paid against this voucher by earlier part-payments.
+    public decimal PaidSoFar { get; set; }
+    public decimal Balance => Amount - PaidSoFar;
 }
 
 public class OfficialOption
@@ -238,13 +242,17 @@ public class OfficialOption
 
 public class PaymentInputModel
 {
-    // One or more approved, unpaid vouchers to settle, each in full (its
-    // own Amount). Vouchers for the same payee share one payment; each
-    // different payee gets its own. Amount_Paid below is just the total
-    // of the batch, shown on the form.
+    // One or more approved, unpaid vouchers to settle. Vouchers for the
+    // same payee share one payment; each different payee gets its own.
+    // Amount_Paid below is just the total of the batch, shown on the form.
     [Required]
     [MinLength(1, ErrorMessage = "Select at least one voucher.")]
     public List<string> Voucher_IDs { get; set; } = new();
+
+    // How much to pay now on each ticked voucher, keyed by Voucher_ID. A
+    // voucher missing here is paid its whole outstanding balance; less
+    // than that leaves it 'Partially Paid' and still payable for the rest.
+    public Dictionary<string, decimal?> Pay_Amounts { get; set; } = new();
 
     [Required]
     [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be greater than zero.")]
@@ -261,6 +269,15 @@ public class PaymentInputModel
     // withdrawal - RecordPaymentAsync also inserts a WithdrawalPayments
     // link row for each payment so they stay tied together.
     public string? Withdrawal_Link { get; set; }
+
+    // The day the money actually left (cash handed over, M-Pesa sent,
+    // cheque issued) - this is what the cash book and Monthly
+    // Certification use, so it must not default to the day it's typed in
+    // when that's later. Blank means today. RecordPaymentAsync refuses a
+    // future date, a date before the funding withdrawal, and a date in an
+    // already-certified month.
+    [DataType(DataType.Date)]
+    public DateTime? Payment_Date { get; set; }
 }
 
 // One payment created by RecordPaymentAsync - one per payee in the batch.
@@ -334,4 +351,34 @@ public class ChangePasswordInputModel
     [Required]
     [Compare(nameof(NewPassword), ErrorMessage = "Passwords do not match.")]
     public string ConfirmPassword { get; set; } = string.Empty;
+}
+
+// A payment still waiting for its payee's acknowledgement, for the batch
+// list on Payments/Acknowledge (grouped by the withdrawal that funded it).
+public class AcknowledgementBacklogRow
+{
+    public string Payment_ID { get; set; } = string.Empty;
+    public DateTime Payment_Date { get; set; }
+    public string Payment_Mode { get; set; } = string.Empty;
+    public decimal Amount_Paid { get; set; }
+    public string? Reference_No { get; set; }
+
+    // Null when the payment covers vouchers for more than one payee.
+    public string? PayeeName { get; set; }
+    public int VoucherCount { get; set; }
+
+    // The earliest withdrawal that funded it; null if none did.
+    public string? Withdrawal_ID { get; set; }
+    public DateTime? Withdrawal_Date { get; set; }
+}
+
+// One ticked row of the batch, as posted back.
+public class AcknowledgementLineInput
+{
+    public string Payment_ID { get; set; } = string.Empty;
+    public bool Selected { get; set; }
+    public string? Acknowledged_By { get; set; }
+    public string? Method { get; set; }
+    public DateTime? Acknowledgement_Date { get; set; }
+    public string? Notes { get; set; }
 }

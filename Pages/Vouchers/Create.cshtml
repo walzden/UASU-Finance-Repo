@@ -10,13 +10,13 @@
     <div class="alert @(Model.StatusIsError ? "alert-danger" : "alert-success")">@Model.StatusMessage</div>
 }
 
-@* Server-side checks in VoucherFormValidation key their errors by bare
-   field name (e.g. "Manual_Payee_Address"), so no asp-validation-for span
-   ever matches them - without this summary a rejected submission just
-   re-renders the form and looks like the button did nothing. *@
+@* Each problem is also shown in red under its own field; this summary at
+   the top makes sure a rejected save never just looks like the button
+   did nothing, even when the field is further down the page. *@
 @if (!ViewData.ModelState.IsValid)
 {
     <div class="alert alert-danger">
+        <div class="fw-semibold mb-1">The voucher wasn't saved &mdash; fix the fields marked in red:</div>
         <div asp-validation-summary="All" class="mb-0"></div>
     </div>
 }
@@ -114,14 +114,17 @@
         <div class="card-body row g-3">
             <div class="col-md-6">
                 <label asp-for="Input.Debt_Link" class="form-label">Pay toward an existing debt</label>
-                <select asp-for="Input.Debt_Link" class="form-select" onchange="toggleDebtMode(this.value); prefillDescription(this);">
+                <select asp-for="Input.Debt_Link" class="form-select" onchange="toggleDebtMode(this.value); prefillFromDebt(this);">
                     <option value="">-- not a debt payment --</option>
                     @foreach (var d in Model.OutstandingDebts)
                     {
-                        <option value="@d.Id" data-description="@d.Description">@d.Label</option>
+                        <option value="@d.Id" data-description="@d.Description"
+                                data-remaining="@d.Remaining.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)">@d.Label</option>
                     }
                 </select>
-                <div class="form-text">Fills in the payee from the debt and makes this an Expense.</div>
+                <span asp-validation-for="Input.Debt_Link"></span>
+                <div class="form-text">Fills in the payee from the debt and makes this an Expense. Debts already on a voucher that hasn't been rejected or voided aren't listed.
+                    Paying several debts? <a asp-page="/Debts/Pay">Pay Debts</a> raises their vouchers in one go.</div>
             </div>
             <div class="col-md-6">
                 <label asp-for="Input.Supersedes_Voucher_ID" class="form-label">Corrects a rejected voucher</label>
@@ -132,6 +135,7 @@
                         <option value="@r.Voucher_ID">@r.Voucher_ID - Sh. @r.Amount.ToString("N2") - @r.PayeeDisplay</option>
                     }
                 </select>
+                <span asp-validation-for="Input.Supersedes_Voucher_ID"></span>
                 <div class="form-text">Links the two for traceability; it doesn't copy any details.</div>
             </div>
         </div>
@@ -144,6 +148,7 @@
             <div class="col-md">
                 <label asp-for="Input.VoucherDate" class="form-label">Voucher date</label>
                 <input asp-for="Input.VoucherDate" type="date" class="form-control" />
+                <span asp-validation-for="Input.VoucherDate"></span>
             </div>
             <div class="col-md" id="transactionTypeField">
                 <label asp-for="Input.Transaction_Type" class="form-label">Transaction type</label>
@@ -151,10 +156,12 @@
                     <option value="Expense">Expense</option>
                     <option value="Income">Income</option>
                 </select>
+                <span asp-validation-for="Input.Transaction_Type"></span>
             </div>
             <div class="col-md">
                 <label asp-for="Input.Amount" class="form-label">Amount (Sh.)</label>
                 <input asp-for="Input.Amount" type="number" step="0.01" min="0.01" class="form-control text-end" />
+                <span asp-validation-for="Input.Amount"></span>
             </div>
             <div class="col-12 form-text mt-1">
                 Backdate the voucher date to when the money actually moved, if it's being recorded late.
@@ -169,11 +176,13 @@
                         <option value="@b.Id">@b.Label</option>
                     }
                 </select>
+                <span asp-validation-for="Input.Budget_Link"></span>
             </div>
 
             <div class="col-12">
                 <label asp-for="Input.Description" class="form-label">Description</label>
                 <textarea asp-for="Input.Description" class="form-control" rows="2"></textarea>
+                <span asp-validation-for="Input.Description"></span>
                 <div class="form-text">When paying a debt this starts as the debt's own description &mdash; edit it if needed (e.g. "installment 2 of 3").</div>
             </div>
         </div>
@@ -195,6 +204,7 @@
                         <option value="Donor">Donor</option>
                         <option value="Income Source">Income Source</option>
                     </select>
+                    <span asp-validation-for="Input.Payee_Category"></span>
                 </div>
 
                 <div class="col-md-8" id="officialField">
@@ -206,6 +216,7 @@
                             <option value="@o.Id" data-fullname="@o.FullName">@o.Label</option>
                         }
                     </select>
+                    <span asp-validation-for="Input.Official_Link"></span>
                 </div>
 
                 <div class="col-md-8" id="supplierField">
@@ -217,16 +228,19 @@
                             <option value="@s.Id">@s.Label</option>
                         }
                     </select>
+                    <span asp-validation-for="Input.Supplier_Link"></span>
                 </div>
 
                 <div class="col-md-8" id="manualPayeeField">
                     <label asp-for="Input.Manual_Payee_Name" class="form-label">Name</label>
                     <input asp-for="Input.Manual_Payee_Name" class="form-control" />
+                    <span asp-validation-for="Input.Manual_Payee_Name"></span>
                 </div>
 
                 <div class="col-12" id="manualPayeeAddressField">
                     <label asp-for="Input.Manual_Payee_Address" class="form-label">Address</label>
                     <input asp-for="Input.Manual_Payee_Address" class="form-control" />
+                    <span asp-validation-for="Input.Manual_Payee_Address"></span>
                     <div class="form-text">Required on expense payments (Labour Relations (Accounts) Regulations, reg. 6(1)(e)).</div>
                 </div>
             </div>
@@ -253,14 +267,17 @@
                         <option value="Cash">Cash</option>
                         <option value="Bank Transfer">Bank Transfer</option>
                     </select>
+                    <span asp-validation-for="Input.Payment_Mode"></span>
                 </div>
                 <div class="col-md-4">
                     <label asp-for="Input.Payment_Reference_No" class="form-label">Reference no. <span class="text-muted small">(optional)</span></label>
                     <input asp-for="Input.Payment_Reference_No" class="form-control" />
+                    <span asp-validation-for="Input.Payment_Reference_No"></span>
                 </div>
                 <div class="col-md-4">
                     <label asp-for="Input.Payment_Bank_Account" class="form-label">Bank account <span class="text-muted small">(optional)</span></label>
                     <input asp-for="Input.Payment_Bank_Account" class="form-control" />
+                    <span asp-validation-for="Input.Payment_Bank_Account"></span>
                 </div>
             </div>
         </div>
@@ -278,26 +295,32 @@
             <div class="col-md-6">
                 <label asp-for="Input.Traveler_Name" class="form-label">Traveller's name</label>
                 <input asp-for="Input.Traveler_Name" class="form-control" />
+                <span asp-validation-for="Input.Traveler_Name"></span>
             </div>
             <div class="col-md-6">
                 <label asp-for="Input.Travel_Date" class="form-label">Date of travel</label>
                 <input asp-for="Input.Travel_Date" type="date" class="form-control" />
+                <span asp-validation-for="Input.Travel_Date"></span>
             </div>
             <div class="col-md-4">
                 <label asp-for="Input.Travel_From" class="form-label">From</label>
                 <input asp-for="Input.Travel_From" class="form-control" />
+                <span asp-validation-for="Input.Travel_From"></span>
             </div>
             <div class="col-md-4">
                 <label asp-for="Input.Travel_To" class="form-label">To</label>
                 <input asp-for="Input.Travel_To" class="form-control" />
+                <span asp-validation-for="Input.Travel_To"></span>
             </div>
             <div class="col-md-4">
                 <label asp-for="Input.Travel_Mode" class="form-label">Mode of transport</label>
                 <input asp-for="Input.Travel_Mode" class="form-control" />
+                <span asp-validation-for="Input.Travel_Mode"></span>
             </div>
             <div class="col-12">
                 <label asp-for="Input.Travel_Reason" class="form-label">Reason for journey</label>
                 <input asp-for="Input.Travel_Reason" class="form-control" />
+                <span asp-validation-for="Input.Travel_Reason"></span>
                 <div class="form-text">The traveller's name is prefilled when the payee is an Official &mdash; change it if someone else travelled.</div>
             </div>
         </div>
@@ -359,11 +382,21 @@
     // description is a starting point, not an enforced value, since a
     // debt can be paid off across several vouchers each needing its own
     // note (e.g. which installment this one is).
-    function prefillDescription(select) {
+    // The amount starts as what's left to raise on the debt - lower it
+    // for an instalment; the server refuses anything above it.
+    function prefillFromDebt(select) {
         var selected = select.options[select.selectedIndex];
         var description = selected ? selected.getAttribute('data-description') : null;
         if (description) {
             document.querySelector('[name="Input.Description"]').value = description;
+        }
+        var remaining = selected ? selected.getAttribute('data-remaining') : null;
+        var amount = document.querySelector('[name="Input.Amount"]');
+        if (remaining) {
+            amount.value = remaining;
+            amount.max = remaining;
+        } else {
+            amount.removeAttribute('max');
         }
     }
 
@@ -404,4 +437,8 @@
 
     var dup = document.getElementById('duplicateWarning');
     if (dup) dup.scrollIntoView({ block: 'start' });
+
+    // After a rejected save, put the cursor in the first field marked red.
+    var firstInvalid = document.querySelector('#voucherForm .input-validation-error');
+    if (firstInvalid && !dup) firstInvalid.focus({ preventScroll: true });
 </script>

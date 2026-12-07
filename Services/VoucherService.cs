@@ -33,6 +33,8 @@ public interface IVoucherService
 
     Task<IEnumerable<PaymentAcknowledgementOption>> GetPaymentsAwaitingAcknowledgementAsync();
     Task RecordAcknowledgementAsync(AcknowledgementInputModel input);
+    Task<IEnumerable<AcknowledgementBacklogRow>> GetAcknowledgementBacklogAsync();
+    Task<int> RecordAcknowledgementsAsync(IReadOnlyList<AcknowledgementLineInput> lines);
 
     Task<IEnumerable<AcknowledgementRow>> GetRecentAcknowledgementsAsync();
     Task<IEnumerable<AcknowledgementRow>> GetAllAcknowledgementsAsync();
@@ -345,19 +347,23 @@ public class VoucherService : IVoucherService
 
         // Voucher_ID is server-generated (DEFAULT expression using
         // VoucherSeq), so OUTPUT INSERTED.Voucher_ID hands the new
-        // number straight back instead of re-querying for it.
+        // number straight back instead of re-querying for it. It goes
+        // INTO a table variable because Vouchers has an INSERT trigger
+        // (SQL/035), and SQL Server refuses a bare OUTPUT on such a table.
         const string sql = @"
+            DECLARE @Inserted TABLE (Voucher_ID NVARCHAR(20));
             INSERT INTO Vouchers
                 (VoucherDate, Transaction_Type, Budget_Link, Official_Link, Supplier_Link,
                  Amount, [Description], Manual_Payee_Name, Manual_Payee_Address, Payee_Category, Debt_link,
                  Is_Travel_Expense, Traveler_Name, Travel_From, Travel_To, Travel_Mode, Travel_Date, Travel_Reason,
                  Supersedes_Voucher_ID)
-            OUTPUT INSERTED.Voucher_ID
+            OUTPUT INSERTED.Voucher_ID INTO @Inserted
             VALUES
                 (@VoucherDate, @Transaction_Type, @Budget_Link, @Official_Link, @Supplier_Link,
                  @Amount, @Description, @Manual_Payee_Name, @Manual_Payee_Address, @Payee_Category, @Debt_Link,
                  @Is_Travel_Expense, @Traveler_Name, @Travel_From, @Travel_To, @Travel_Mode, @Travel_Date, @Travel_Reason,
-                 @Supersedes_Voucher_ID);";
+                 @Supersedes_Voucher_ID);
+            SELECT Voucher_ID FROM @Inserted;";
 
         var voucherId = await conn.ExecuteScalarAsync<string>(sql, input);
 
@@ -591,29 +597,79 @@ public class VoucherService : IVoucherService
             SELECT
                 v.Voucher_ID, v.VoucherDate, v.Transaction_Type, v.Amount, v.[Description],
                 COALESCE(o.FullName, s.Business_Name, v.Manual_Payee_Name) AS PayeeDisplay,
-                v.Is_Legacy
+                v.Is_Legacy,
+                ISNULL(paid.PaidSoFar, 0) AS PaidSoFar
             FROM Vouchers v
             INNER JOIN VoucherPaymentEligible vpe ON vpe.Voucher_ID = v.Voucher_ID
             LEFT JOIN Ref_Officials o ON o.OfficialID = v.Official_Link
             LEFT JOIN Ref_Suppliers s ON s.Supplier_ID = v.Supplier_Link
+            OUTER APPLY (SELECT SUM(pa.Allocated_Amount) AS PaidSoFar
+                         FROM PaymentAllocations pa WHERE pa.Voucher_ID = v.Voucher_ID) paid
             WHERE v.Current_Status <> 'Paid'
             ORDER BY v.VoucherDate;";
 
         return await conn.QueryAsync<ApprovedUnpaidVoucherRow>(sql);
     }
 
+    // The date a payment is recorded under is what the cash book and Monthly
+    // Certification use, so it has to be the day the money actually left -
+    // within limits that keep the books consistent:
+    //   - not in the future;
+    //   - not before the withdrawal that funded it (that cash didn't exist yet);
+    //   - not in, or before, the latest certified month - book balances are
+    //     cumulative, so a payment dated there would change figures already
+    //     certified.
+    // Blank means today. Returns the date to store.
+    private static async Task<DateTime> ValidatePaymentDateAsync(
+        SqlConnection conn, SqlTransaction transaction, DateTime? requested, string? withdrawalId)
+    {
+        var date = (requested ?? DateTime.Today).Date;
+
+        if (date > DateTime.Today)
+            throw new InvalidOperationException($"The date paid ({date:d MMM yyyy}) is in the future.");
+
+        if (!string.IsNullOrWhiteSpace(withdrawalId))
+        {
+            var withdrawn = await conn.ExecuteScalarAsync<DateTime?>(
+                "SELECT Withdrawal_Date FROM BankWithdrawals WHERE Withdrawal_ID = @Id;",
+                new { Id = withdrawalId }, transaction);
+            if (withdrawn is not null && date < withdrawn.Value.Date)
+                throw new InvalidOperationException(
+                    $"The date paid ({date:d MMM yyyy}) is before {withdrawalId} was withdrawn ({withdrawn.Value:d MMM yyyy}). Cash from a withdrawal can't be paid out before it was drawn.");
+        }
+
+        var latest = await conn.QuerySingleOrDefaultAsync<(int Year, int Month)?>(@"
+            SELECT TOP 1 Period_Year, Period_Month FROM MonthlyCertifications
+            ORDER BY Period_Year DESC, Period_Month DESC;", transaction: transaction);
+        if (latest is { } c && (date.Year < c.Year || (date.Year == c.Year && date.Month <= c.Month)))
+        {
+            var certified = new DateTime(c.Year, c.Month, 1);
+            throw new InvalidOperationException(
+                $"{certified:MMMM yyyy} has already been certified, so a payment can't be dated {date:d MMM yyyy} - it would change certified figures. " +
+                $"Date it {certified.AddMonths(1):d MMM yyyy} or later, and explain the late entry in that month's certification notes.");
+        }
+
+        return date;
+    }
+
     private class PayableVoucher
     {
         public string Voucher_ID { get; set; } = string.Empty;
         public decimal Amount { get; set; }
+        public decimal PaidSoFar { get; set; }
+        public decimal PayNow { get; set; }
         public string PayeeKey { get; set; } = string.Empty;
         public string? PayeeDisplay { get; set; }
     }
 
     // Settles one or more approved vouchers with ONE PAYMENT PER PAYEE:
     // ticked vouchers for the same payee share a single payment (one
-    // PaymentAllocations row per voucher, each for its full Amount,
-    // looked up here rather than trusted from the form); vouchers for
+    // PaymentAllocations row per voucher, for the amount entered against
+    // it, or if none its whole outstanding balance - worked out here from
+    // earlier allocations, not trusted from the form). Paying less than
+    // the balance is a part-payment: trg_PaymentStatusUpdate marks the
+    // voucher 'Partially Paid', it stays payable for the rest, and the
+    // trigger still refuses anything beyond its Amount. Vouchers for
     // different payees get separate payments. The mode, reference, bank
     // account, description and withdrawal on the form apply to every
     // payment. All of it runs in one SQL transaction: a voucher failing a
@@ -632,6 +688,8 @@ public class VoucherService : IVoucherService
             // for one-time payees - compared trimmed, case-insensitively).
             const string voucherSql = @"
                 SELECT v.Voucher_ID, v.Amount,
+                       ISNULL((SELECT SUM(pa.Allocated_Amount) FROM PaymentAllocations pa
+                               WHERE pa.Voucher_ID = v.Voucher_ID), 0) AS PaidSoFar,
                        ISNULL(v.Payee_Category, '') + '|' + COALESCE(v.Official_Link, v.Supplier_Link,
                            UPPER(LTRIM(RTRIM(v.Manual_Payee_Name))), '') AS PayeeKey,
                        COALESCE(o.FullName, s.Business_Name, v.Manual_Payee_Name) AS PayeeDisplay
@@ -647,10 +705,27 @@ public class VoucherService : IVoucherService
             if (missing.Count > 0)
                 throw new InvalidOperationException($"Voucher(s) not found: {string.Join(", ", missing)}.");
 
+            foreach (var v in vouchers.Values)
+            {
+                var balance = v.Amount - v.PaidSoFar;
+                if (balance <= 0)
+                    throw new InvalidOperationException($"Voucher {v.Voucher_ID} is already paid in full.");
+                v.PayNow = input.Pay_Amounts.TryGetValue(v.Voucher_ID, out var entered) && entered is { } e ? e : balance;
+                if (v.PayNow <= 0)
+                    throw new InvalidOperationException($"Enter an amount greater than zero to pay on voucher {v.Voucher_ID}.");
+                if (v.PayNow > balance)
+                    throw new InvalidOperationException(
+                        $"Voucher {v.Voucher_ID} only has Sh. {balance:N2} left to pay" +
+                        (v.PaidSoFar > 0 ? $" (Sh. {v.PaidSoFar:N2} of Sh. {v.Amount:N2} already paid)" : "") +
+                        $", so Sh. {v.PayNow:N2} can't be paid on it.");
+            }
+
+            var paymentDate = await ValidatePaymentDateAsync(conn, transaction, input.Payment_Date, input.Withdrawal_Link);
+
             const string insertPayment = @"
                 INSERT INTO Payments (Payment_Date, Payment_Mode, [Description], Amount_Paid, Reference_No, Bank_Account)
                 OUTPUT INSERTED.Payment_ID
-                VALUES (GETDATE(), @Payment_Mode, @Description, @Amount, @Reference_No, @Bank_Account);";
+                VALUES (@PaymentDate, @Payment_Mode, @Description, @Amount, @Reference_No, @Bank_Account);";
 
             // trg_PaymentAllocations_RequireApproval and trg_PaymentStatusUpdate
             // fire per insert - an unapproved voucher, or an amount exceeding
@@ -672,10 +747,11 @@ public class VoucherService : IVoucherService
             foreach (var payeeGroup in input.Voucher_IDs.Distinct().Select(id => vouchers[id]).GroupBy(v => v.PayeeKey))
             {
                 var lines = payeeGroup.ToList();
-                var amount = lines.Sum(v => v.Amount);
+                var amount = lines.Sum(v => v.PayNow);
 
                 var paymentId = await conn.ExecuteScalarAsync<string>(insertPayment, new
                 {
+                    PaymentDate = paymentDate,
                     input.Payment_Mode,
                     input.Description,
                     Amount = amount,
@@ -685,7 +761,7 @@ public class VoucherService : IVoucherService
 
                 foreach (var v in lines)
                     await conn.ExecuteAsync(insertAllocation,
-                        new { PaymentId = paymentId, VoucherId = v.Voucher_ID, v.Amount }, transaction);
+                        new { PaymentId = paymentId, VoucherId = v.Voucher_ID, Amount = v.PayNow }, transaction);
 
                 if (!string.IsNullOrWhiteSpace(input.Withdrawal_Link))
                     await conn.ExecuteAsync(insertWithdrawalLink,
@@ -765,6 +841,111 @@ public class VoucherService : IVoucherService
             GROUP BY p.Payment_ID, p.Payment_Date, p.Amount_Paid, p.Payment_Mode
             ORDER BY p.Payment_Date;";
         return await conn.QueryAsync<PaymentAcknowledgementOption>(sql);
+    }
+
+    // Every payment still waiting on an acknowledgement
+    // (PaymentsAwaitingAcknowledgement), with its payee and the earliest
+    // withdrawal that funded it - the page groups by that withdrawal,
+    // oldest first.
+    public async Task<IEnumerable<AcknowledgementBacklogRow>> GetAcknowledgementBacklogAsync()
+    {
+        using var conn = _db.CreateConnection();
+
+        const string sql = @"
+            SELECT a.Payment_ID, a.Payment_Date, a.Payment_Mode, a.Amount_Paid, p.Reference_No,
+                   CASE WHEN payee.Names = 1 THEN payee.Name END AS PayeeName,
+                   payee.Vouchers AS VoucherCount,
+                   wd.Withdrawal_ID, wd.Withdrawal_Date
+            FROM PaymentsAwaitingAcknowledgement a
+            INNER JOIN Payments p ON p.Payment_ID = a.Payment_ID
+            OUTER APPLY (
+                SELECT COUNT(DISTINCT COALESCE(o.FullName, s.Business_Name, v.Manual_Payee_Name)) AS Names,
+                       MIN(COALESCE(o.FullName, s.Business_Name, v.Manual_Payee_Name)) AS Name,
+                       COUNT(*) AS Vouchers
+                FROM PaymentAllocations al
+                INNER JOIN Vouchers v ON v.Voucher_ID = al.Voucher_ID
+                LEFT JOIN Ref_Officials o ON o.OfficialID = v.Official_Link
+                LEFT JOIN Ref_Suppliers s ON s.Supplier_ID = v.Supplier_Link
+                WHERE al.Payment_ID = a.Payment_ID
+            ) payee
+            OUTER APPLY (
+                SELECT TOP 1 w.Withdrawal_ID, w.Withdrawal_Date
+                FROM WithdrawalPayments wp
+                INNER JOIN BankWithdrawals w ON w.Withdrawal_ID = wp.Withdrawal_ID
+                WHERE wp.Payment_ID = a.Payment_ID
+                ORDER BY w.Withdrawal_Date, w.Withdrawal_ID
+            ) wd
+            ORDER BY CASE WHEN wd.Withdrawal_Date IS NULL THEN 1 ELSE 0 END, wd.Withdrawal_Date, wd.Withdrawal_ID,
+                     PayeeName, a.Payment_Date, a.Payment_ID;";
+
+        return await conn.QueryAsync<AcknowledgementBacklogRow>(sql);
+    }
+
+    private static readonly HashSet<string> AcknowledgementMethods = new()
+    {
+        "Signed Voucher", "WhatsApp Confirmation", "M-Pesa Confirmation", "SMS Confirmation",
+        "Email Confirmation", "Verbal - Witnessed", "Other"
+    };
+
+    // Logs several acknowledgements at once, all or nothing. Each line is
+    // checked first - who acknowledged, a known method, a date that is
+    // neither in the future nor before the payment - and the whole batch
+    // is refused with every problem listed, so nothing half-saves. A
+    // payment acknowledged meanwhile by someone else fails on the
+    // primary key and rolls the batch back too.
+    public async Task<int> RecordAcknowledgementsAsync(IReadOnlyList<AcknowledgementLineInput> lines)
+    {
+        using var conn = (SqlConnection)_db.CreateConnection();
+        conn.Open();
+
+        var paymentDates = (await conn.QueryAsync<(string Id, DateTime Date)>(
+                "SELECT Payment_ID, Payment_Date FROM Payments WHERE Payment_ID IN @Ids;",
+                new { Ids = lines.Select(l => l.Payment_ID).ToList() }))
+            .ToDictionary(p => p.Id, p => p.Date);
+
+        var problems = new List<string>();
+        foreach (var l in lines)
+        {
+            if (!paymentDates.TryGetValue(l.Payment_ID, out var paid))
+                problems.Add($"{l.Payment_ID}: payment not found");
+            else if (l.Acknowledgement_Date is { } d && (d.Date > DateTime.Today || d.Date < paid.Date))
+                problems.Add($"{l.Payment_ID}: date must be between {paid:d MMM yyyy} (paid) and today");
+            if (string.IsNullOrWhiteSpace(l.Acknowledged_By))
+                problems.Add($"{l.Payment_ID}: enter who acknowledged it");
+            if (l.Method is null || !AcknowledgementMethods.Contains(l.Method))
+                problems.Add($"{l.Payment_ID}: choose a method");
+        }
+        if (problems.Count > 0)
+            throw new InvalidOperationException("Nothing was logged. " + string.Join("; ", problems) + ".");
+
+        using var transaction = conn.BeginTransaction();
+        const string sql = @"
+            INSERT INTO Payment_Acknowledgements (Payment_ID, Acknowledged_By, Acknowledgement_Date, Method, Notes)
+            VALUES (@Payment_ID, @By, @AckDate, @Method, @Notes);";
+        try
+        {
+            foreach (var l in lines)
+                await conn.ExecuteAsync(sql, new
+                {
+                    l.Payment_ID,
+                    By = l.Acknowledged_By!.Trim(),
+                    AckDate = (l.Acknowledgement_Date ?? DateTime.Today).Date,
+                    l.Method,
+                    Notes = string.IsNullOrWhiteSpace(l.Notes) ? null : l.Notes.Trim()
+                }, transaction);
+            transaction.Commit();
+            return lines.Count;
+        }
+        catch (SqlException ex) when (ex.Number is 2627 or 2601)
+        {
+            transaction.Rollback();
+            throw new InvalidOperationException("Nothing was logged: one of the ticked payments was acknowledged in the meantime. Reload the page and try again.");
+        }
+        catch
+        {
+            transaction.Rollback();
+            throw;
+        }
     }
 
     public async Task RecordAcknowledgementAsync(AcknowledgementInputModel input)

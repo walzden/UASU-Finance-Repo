@@ -21,15 +21,31 @@ public class IndexModel : PageModel
         _voucherService = voucherService;
     }
 
-    public record ApprovalGroup(string Budget_ID, string Budget_Category, DateTime WeekStart, List<PendingApproval> Vouchers);
+    public record ApprovalGroup(string Budget_ID, string Budget_Category, List<PendingApproval> Vouchers)
+    {
+        public DateTime From => Vouchers.Min(v => v.VoucherDate);
+        public DateTime To => Vouchers.Max(v => v.VoucherDate);
+    }
 
-    // Vouchers sharing a Budget Code, with two or more falling in the
-    // same Monday-starting week - each gets a card with an "Approve
-    // all" button. Everything else (a budget code with only one voucher
-    // that week, or no budget code at all) stays in Ungrouped, exactly
-    // as the page looked before bulk approval existed.
+    // One card per budget code, whatever week the vouchers fall in (it
+    // used to need two or more in the same week, so vouchers spread over
+    // several weeks never formed a card). Every code gets a card, even
+    // with one voucher; only vouchers with no budget code are left in
+    // Ungrouped.
     public List<ApprovalGroup> Groups { get; set; } = new();
     public List<PendingApproval> Ungrouped { get; set; } = new();
+
+    // Everything waiting on this approver, for the "Review & approve all"
+    // summary: one line per budget code (whatever the week), largest total
+    // first. Approving from there posts to the same BulkApprove handler
+    // as the weekly cards, so the database checks each voucher the same way.
+    public List<PendingApproval> AllPending { get; set; } = new();
+    public record BudgetSummary(string Key, string Label, List<PendingApproval> Vouchers)
+    {
+        public decimal Total => Vouchers.Sum(v => v.Amount);
+        public int OwnCount => Vouchers.Count(v => v.IsOwnVoucher);
+    }
+    public List<BudgetSummary> ByBudget { get; set; } = new();
 
     public string? StatusMessage { get; set; }
     public bool StatusIsError { get; set; }
@@ -39,7 +55,23 @@ public class IndexModel : PageModel
 
     public async Task OnGetAsync()
     {
+        // Set by the decide/bulk-approve handlers just before redirecting.
+        StatusMessage = TempData[DecidedMessageKey] as string;
+        StatusIsError = TempData[DecidedIsErrorKey] as bool? ?? false;
         await LoadAsync();
+    }
+
+    private const string DecidedMessageKey = "ApprovalMessage";
+    private const string DecidedIsErrorKey = "ApprovalIsError";
+
+    // Post/Redirect/Get for both handlers: the decision is already saved
+    // (or refused) by now, so send the browser to a plain GET of the queue.
+    // A Refresh then just reloads it instead of re-sending the decision.
+    private IActionResult BackToQueue()
+    {
+        TempData[DecidedMessageKey] = StatusMessage;
+        TempData[DecidedIsErrorKey] = StatusIsError;
+        return RedirectToPage();
     }
 
     public async Task<IActionResult> OnPostDecideAsync(string voucherId, string status, string? comments)
@@ -57,8 +89,7 @@ public class IndexModel : PageModel
             StatusMessage = ex.Message;
         }
 
-        await LoadAsync();
-        return Page();
+        return BackToQueue();
     }
 
     public async Task<IActionResult> OnPostBulkApproveAsync(string[] voucherIds, string? comments)
@@ -85,8 +116,7 @@ public class IndexModel : PageModel
                   string.Join("; ", failed.Select(f => $"{f.Voucher_ID} ({f.Message})"));
         }
 
-        await LoadAsync();
-        return Page();
+        return BackToQueue();
     }
 
     private async Task LoadAsync()
@@ -95,15 +125,25 @@ public class IndexModel : PageModel
 
         var byGroup = approvals
             .Where(a => !string.IsNullOrEmpty(a.Budget_ID))
-            .GroupBy(a => (a.Budget_ID, a.WeekStart))
-            .Where(g => g.Count() > 1)
-            .Select(g => new ApprovalGroup(g.Key.Budget_ID!, g.First().Budget_Category ?? g.Key.Budget_ID!, g.Key.WeekStart, g.OrderBy(a => a.VoucherDate).ToList()))
-            .OrderBy(g => g.WeekStart).ThenBy(g => g.Budget_Category)
+            .GroupBy(a => a.Budget_ID!)
+            .Select(g => new ApprovalGroup(g.Key, g.First().Budget_Category ?? g.Key, g.OrderBy(a => a.VoucherDate).ToList()))
+            // Same order as the "Review & approve all" summary: largest total first.
+            .OrderByDescending(g => g.Vouchers.Sum(v => v.Amount)).ThenBy(g => g.Budget_Category)
             .ToList();
 
         var groupedVoucherIds = byGroup.SelectMany(g => g.Vouchers.Select(v => v.Voucher_ID)).ToHashSet();
 
         Groups = byGroup;
         Ungrouped = approvals.Where(a => !groupedVoucherIds.Contains(a.Voucher_ID)).ToList();
+
+        AllPending = approvals;
+        ByBudget = approvals
+            .GroupBy(a => a.Budget_ID ?? "")
+            .Select(g => new BudgetSummary(
+                g.Key == "" ? "none" : g.Key,
+                g.Key == "" ? "No budget code" : $"{g.Key} · {g.First().Budget_Category ?? g.Key}",
+                g.OrderBy(a => a.VoucherDate).ToList()))
+            .OrderByDescending(b => b.Total)
+            .ToList();
     }
 }

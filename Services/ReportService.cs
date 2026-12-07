@@ -151,6 +151,17 @@ public class ReportService : IReportService
         _ => throw new ArgumentOutOfRangeException(nameof(period))
     };
 
+    // Payments that only give an official back money they put up for the
+    // union (advances, BUD-020/021, and debts for a "Contribution on
+    // behalf of UASU") aren't allowances or honoraria, so they stay out
+    // of official totals. Nor do cash float retirement vouchers (SQL/040):
+    // the custodian paid that money out, they weren't paid it.
+    // OfficialReimbursementVouchers (SQL/039, SQL/040) is the one
+    // definition, also used by the OfficialTotalsBy* views, so the Detail
+    // sheet and hover breakdown still sum back to the totals exactly.
+    private const string ExcludeReimbursementsFilter =
+        "NOT EXISTS (SELECT 1 FROM OfficialReimbursementVouchers r WHERE r.Voucher_ID = v.Voucher_ID)";
+
     public async Task<IEnumerable<OfficialPaymentDetail>> GetOfficialPaymentDetailAsync(ReportPeriod? period, int? year)
     {
         using var conn = _db.CreateConnection();
@@ -166,6 +177,7 @@ public class ReportService : IReportService
             INNER JOIN Payments p ON p.Payment_ID = pa.Payment_ID
             INNER JOIN Ref_Officials o ON o.OfficialID = v.Official_Link
             WHERE v.Transaction_Type = 'Expense'
+              AND {ExcludeReimbursementsFilter}
               AND (@Year IS NULL OR YEAR(v.VoucherDate) = @Year)
             ORDER BY o.FullName, v.VoucherDate;";
 
@@ -203,6 +215,7 @@ public class ReportService : IReportService
             INNER JOIN Ref_Officials o ON o.OfficialID = v.Official_Link
             LEFT JOIN Ref_BudgetCodes bc ON bc.Budget_ID = v.Budget_Link
             WHERE v.Transaction_Type = 'Expense'
+              AND {ExcludeReimbursementsFilter}
               AND (@Year IS NULL OR YEAR(v.VoucherDate) = @Year)
             GROUP BY o.OfficialID{periodGroupBy}, ISNULL(bc.Category_Name, 'Uncategorized')
             ORDER BY o.OfficialID, SUM(pa.Allocated_Amount) DESC;";
@@ -318,8 +331,23 @@ public class ReportService : IReportService
 
                 UNION ALL
 
+                -- The bank's routine monthly fees (ledger fee, excise,
+                -- maintenance) go in as ONE 'Bank charges' line per month,
+                -- dated on the month's last such charge so month-end
+                -- balances (and Monthly Certification) are unchanged.
+                -- Anything typed 'Other' stays on a line of its own.
+                SELECT MAX(Charge_Date), 'Bank charges',
+                       CASE WHEN COUNT(*) = 1 THEN MAX(Charge_ID) ELSE CAST(COUNT(*) AS NVARCHAR(10)) + ' charges' END,
+                       0, 0, 0, SUM(Charge_Amount), 5
+                FROM AccountCharges
+                WHERE Charge_Type IN ('Account Ledger Fee', 'Excise Charges', 'Maintenance Fee')
+                GROUP BY YEAR(Charge_Date), MONTH(Charge_Date)
+
+                UNION ALL
+
                 SELECT Charge_Date, Charge_Type, Charge_ID, 0, 0, 0, Charge_Amount, 5
                 FROM AccountCharges
+                WHERE Charge_Type NOT IN ('Account Ledger Fee', 'Excise Charges', 'Maintenance Fee')
             ) x
             ORDER BY EntryDate, SourceOrder;";
 
