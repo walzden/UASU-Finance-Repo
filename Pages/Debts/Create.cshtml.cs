@@ -53,6 +53,7 @@ public class CreateModel : PageModel
                 ModelState.AddModelError("Input.Supplier_Amount", "Enter the amount owed (more than zero).");
             if (ModelState.IsValid)
                 debts.Add(new NewDebt("Supplier", null, Input.Supplier_link, Input.Supplier_Amount!.Value));
+            Input.Is_Reimbursement = false;
         }
         else
         {
@@ -94,11 +95,13 @@ public class CreateModel : PageModel
 
         try
         {
-            var ids = await _debtService.CreateDebtsAsync(debts, Input.Date_Incurred, dateTo, Input.Invoice_No, Input.Description!);
+            var ids = await _debtService.CreateDebtsAsync(debts, Input.Date_Incurred, dateTo, Input.Invoice_No,
+                                                          Input.Description!, Input.Is_Reimbursement);
 
-            TempData[SavedMessageKey] = ids.Count == 1
+            TempData[SavedMessageKey] = (ids.Count == 1
                 ? $"Debt {ids[0]} recorded (Sh. {debts[0].Total_Owed:N2})."
-                : $"Common debt recorded for {ids.Count} officials ({ids[0]} to {ids[^1]}), Sh. {debts.Sum(d => d.Total_Owed):N2} in total.";
+                : $"Common debt recorded for {ids.Count} officials ({ids[0]} to {ids[^1]}), Sh. {debts.Sum(d => d.Total_Owed):N2} in total.")
+                + (Input.Is_Reimbursement ? " Marked as a reimbursement: paying it back won't count in Official Totals." : "");
             return RedirectToPage();
         }
         catch (SqlException ex)
