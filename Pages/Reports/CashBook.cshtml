@@ -2,6 +2,13 @@
 @model UASU_VoucherApprovals.Pages.Reports.CashBookModel
 
 <style>
+    /* Brought forward / Carried forward / Grand total rows. */
+    tr.cb-total td { font-weight: 600; background: #f1f3f5; border-top: 2px solid #6c757d; }
+    tr.cb-total:first-child td { border-top-width: 1px; border-bottom: 2px solid #6c757d; }
+    @@media print {
+        tr.cb-total td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+
     /* Portrait (the app-wide default from uasu-theme.css) now that the
        .container width fix lets content actually fill the page - a
        slightly smaller font still helps 9 columns sit comfortably.
@@ -120,8 +127,12 @@
     // that follows it, where non-final pages don't. Uniformly shrinking
     // every page to make room "just in case" wastes space on pages that
     // don't need it; this only reserves room where it's actually needed.
-    const int rowsPerPage = 32;
-    const int lastPageRowBudget = 20;
+    //
+    // Both budgets are two rows below what the page can hold, to leave
+    // room for the "Brought forward" row at the top and the "Carried
+    // forward" / "Grand total" row at the bottom of each page.
+    const int rowsPerPage = 30;
+    const int lastPageRowBudget = 18;
 
     var allRows = Model.Rows.ToList();
     var pages = new List<CashBookRow[]>();
@@ -136,6 +147,12 @@
     }
     if (idx < allRows.Count)
         pages.Add(allRows.Skip(idx).ToArray());
+
+    // Running column totals, as in the physical book: each page ends with
+    // what has been received and paid (cash and bank) since the first
+    // page, the next page opens by bringing those figures forward, and the
+    // last page's total is the grand total for the whole year.
+    decimal cumRecCash = 0, cumRecBank = 0, cumPaidCash = 0, cumPaidBank = 0;
 }
 
 @if (!Model.Rows.Any())
@@ -171,8 +188,27 @@ else
                     </tr>
                 </thead>
                 <tbody>
+                    @if (p > 0)
+                    {
+                        var prev = pages[p - 1].Last();
+                        <tr class="cb-total">
+                            <td></td>
+                            <td>Brought forward</td>
+                            <td></td>
+                            <td class="text-end">@cumRecCash.ToString("N2")</td>
+                            <td class="text-end">@cumRecBank.ToString("N2")</td>
+                            <td class="text-end">@cumPaidCash.ToString("N2")</td>
+                            <td class="text-end">@cumPaidBank.ToString("N2")</td>
+                            <td class="text-end">@prev.RunningCashBalance.ToString("N2")</td>
+                            <td class="text-end">@prev.RunningBankBalance.ToString("N2")</td>
+                        </tr>
+                    }
                     @foreach (var r in pageRows)
                     {
+                        cumRecCash += r.ReceivedCash;
+                        cumRecBank += r.ReceivedBank;
+                        cumPaidCash += r.PaidCash;
+                        cumPaidBank += r.PaidBank;
                         <tr>
                             <td class="cb-date">@r.EntryDate.ToString("dd/MM/yy")</td>
                             <td>@r.Item</td>
@@ -185,6 +221,17 @@ else
                             <td class="text-end">@r.RunningBankBalance.ToString("N2")</td>
                         </tr>
                     }
+                    <tr class="cb-total">
+                        <td></td>
+                        <td>@(isLastPage ? "Grand total" : "Carried forward")</td>
+                        <td></td>
+                        <td class="text-end">@cumRecCash.ToString("N2")</td>
+                        <td class="text-end">@cumRecBank.ToString("N2")</td>
+                        <td class="text-end">@cumPaidCash.ToString("N2")</td>
+                        <td class="text-end">@cumPaidBank.ToString("N2")</td>
+                        <td class="text-end">@pageRows.Last().RunningCashBalance.ToString("N2")</td>
+                        <td class="text-end">@pageRows.Last().RunningBankBalance.ToString("N2")</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
