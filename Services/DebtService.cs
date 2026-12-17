@@ -7,7 +7,7 @@ namespace UASU_VoucherApprovals.Services;
 public interface IDebtService
 {
     Task<IReadOnlyList<string>> CreateDebtsAsync(IReadOnlyList<NewDebt> debts, DateTime dateIncurred,
-        DateTime? dateIncurredTo, string? invoiceNo, string description);
+        DateTime? dateIncurredTo, string? invoiceNo, string description, bool isReimbursement = false);
     Task<IEnumerable<DebtOption>> GetOutstandingDebtsAsync();
     Task<IEnumerable<DebtStatusRow>> GetDebtStatusReportAsync();
     Task<DebtDetail?> GetDebtDetailAsync(string debtId);
@@ -26,8 +26,10 @@ public class DebtService : IDebtService
     // supplier debt, a personal debt to one official, or a common debt
     // split across several officials (one row each, for their share). All
     // in one transaction, so a group debt is never half-recorded.
+    // isReimbursement only ever applies to debts to officials; supplier
+    // payments never reach Official Totals anyway.
     public async Task<IReadOnlyList<string>> CreateDebtsAsync(IReadOnlyList<NewDebt> debts, DateTime dateIncurred,
-        DateTime? dateIncurredTo, string? invoiceNo, string description)
+        DateTime? dateIncurredTo, string? invoiceNo, string description, bool isReimbursement = false)
     {
         using var conn = (Microsoft.Data.SqlClient.SqlConnection)_db.CreateConnection();
         conn.Open();
@@ -39,10 +41,10 @@ public class DebtService : IDebtService
         const string sql = @"
             DECLARE @Inserted TABLE (Debt_ID NVARCHAR(20));
             INSERT INTO Debt_Register
-                (Creditor_Type, Official_link, Supplier_link, Date_Incurred, Date_Incurred_To, Invoice_No, [Description], Total_Owed)
+                (Creditor_Type, Official_link, Supplier_link, Date_Incurred, Date_Incurred_To, Invoice_No, [Description], Total_Owed, Is_Reimbursement)
             OUTPUT INSERTED.Debt_ID INTO @Inserted
             VALUES
-                (@Creditor_Type, @Official_link, @Supplier_link, @DateIncurred, @DateIncurredTo, @InvoiceNo, @Description, @Total_Owed);
+                (@Creditor_Type, @Official_link, @Supplier_link, @DateIncurred, @DateIncurredTo, @InvoiceNo, @Description, @Total_Owed, @IsReimbursement);
             SELECT Debt_ID FROM @Inserted;";
 
         try
@@ -59,7 +61,8 @@ public class DebtService : IDebtService
                     DateIncurred = dateIncurred.Date,
                     DateIncurredTo = dateIncurredTo?.Date,
                     InvoiceNo = string.IsNullOrWhiteSpace(invoiceNo) ? null : invoiceNo.Trim(),
-                    Description = description.Trim()
+                    Description = description.Trim(),
+                    IsReimbursement = isReimbursement && d.Creditor_Type == "Official"
                 }, transaction))!);
             }
             transaction.Commit();
@@ -120,8 +123,9 @@ public class DebtService : IDebtService
                COALESCE(o.FullName, s.Business_Name, 'Unknown') AS CreditorName,
                ds.Date_Incurred, ds.Date_Incurred_To, ds.Invoice_No, ds.[Description],
                ds.Total_Owed, ds.TotalAllocated, ds.Balance, ds.SettlementStatus,
-               ISNULL(c.Committed, 0) AS Committed
+               ISNULL(c.Committed, 0) AS Committed, dr.Is_Reimbursement
         FROM DebtSummary ds
+        INNER JOIN Debt_Register dr ON dr.Debt_ID = ds.Debt_ID
         LEFT JOIN dbo.fn_DebtCommitments() c ON c.Debt_ID = ds.Debt_ID
         LEFT JOIN Ref_Officials o ON o.OfficialID = ds.Official_Link
         LEFT JOIN Ref_Suppliers s ON s.Supplier_ID = ds.Supplier_Link";

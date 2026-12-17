@@ -120,6 +120,20 @@
                 <input asp-for="Input.Invoice_No" class="form-control" maxlength="50" />
                 <span asp-validation-for="Input.Invoice_No"></span>
             </div>
+            <div class="col-12" id="reimbursePart">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="Input.Is_Reimbursement" value="true"
+                           id="isReimbursement" checked="@Model.Input.Is_Reimbursement" />
+                    <label class="form-check-label" for="isReimbursement">
+                        Reimbursement &mdash; the official paid this on the union's behalf
+                    </label>
+                </div>
+                <div class="form-text">
+                    e.g. meals for a meeting, a registration fee or a bereavement contribution paid out of their own pocket.
+                    Paying it back won't count as money paid to the official in Official Totals.
+                    Leave it unticked for allowances and honoraria owed to them.
+                </div>
+            </div>
         </div>
     </div>
 
@@ -176,6 +190,8 @@
             var sup = isSupplier();
             document.getElementById('officialPart').style.display = sup ? 'none' : '';
             document.getElementById('supplierPart').style.display = sup ? '' : 'none';
+            document.getElementById('reimbursePart').style.display = sup ? 'none' : '';
+            if (sup) document.getElementById('isReimbursement').checked = false;
             document.getElementById('toPart').style.display = spans() ? '' : 'none';
             document.getElementById('fromLabel').textContent = spans() ? 'First day' : 'Date incurred';
 
@@ -192,7 +208,9 @@
                     if (on) { n++; total += parseFloat(r.querySelector('.amount').value) || 0; }
                 });
                 text = n === 0 ? 'No official ticked'
-                     : (n === 1 ? 'Personal debt' : 'Common debt for ' + n + ' officials') + ' · Sh. ' + fmt(total);
+                     : (n === 1 ? 'Personal debt' : 'Common debt for ' + n + ' officials')
+                       + (document.getElementById('isReimbursement').checked ? ' (reimbursement)' : '')
+                       + ' · Sh. ' + fmt(total);
             }
             document.getElementById('summary').textContent = text;
             var btn = document.getElementById('saveBtn');

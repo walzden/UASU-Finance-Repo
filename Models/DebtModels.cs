@@ -32,6 +32,11 @@ public class DebtEntryInputModel
     [Required(ErrorMessage = "Describe what the debt is for.")]
     [MaxLength(255)]
     public string? Description { get; set; }
+
+    // Official debts only: the official paid for something on the union's
+    // behalf and is being paid back, so settling it doesn't count towards
+    // Official Totals (Debt_Register.Is_Reimbursement, SQL/041).
+    public bool Is_Reimbursement { get; set; }
 }
 
 public class DebtOfficialLine
@@ -74,6 +79,9 @@ public class DebtStatusRow
     public decimal TotalAllocated { get; set; }
     public decimal Balance { get; set; }
     public string SettlementStatus { get; set; } = string.Empty;
+
+    // Paying it back to the official isn't counted in Official Totals (SQL/041).
+    public bool Is_Reimbursement { get; set; }
 
     // On live (not rejected, not voided) vouchers, paid or not -
     // fn_DebtCommitments (SQL/035).

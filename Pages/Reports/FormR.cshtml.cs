@@ -19,12 +19,18 @@ public class FormRModel : PageModel
 {
     private readonly IBankingService _bankingService;
     private readonly IVoucherService _voucherService;
+    private readonly IFormRSerialService _serialService;
 
-    public FormRModel(IBankingService bankingService, IVoucherService voucherService)
+    public FormRModel(IBankingService bankingService, IVoucherService voucherService, IFormRSerialService serialService)
     {
         _bankingService = bankingService;
         _voucherService = voucherService;
+        _serialService = serialService;
     }
+
+    // Live Form Rs for direct payments (no withdrawal, SQL/042) - offered
+    // in the same picker as withdrawals, by serial.
+    public List<FormRGroup> DirectFormRs { get; set; } = new();
 
     [BindProperty(SupportsGet = true, Name = "mode")]
     public string Mode { get; set; } = "single";
@@ -65,7 +71,13 @@ public class FormRModel : PageModel
         DateTime? TreasurerActionDate,
         List<AcknowledgementRow> Acknowledgements,
         int UnacknowledgedPaymentCount,
-        List<string> UnconfirmedPayeeNames);
+        List<string> UnconfirmedPayeeNames,
+        // Stored serial (SQL/042), null until the Treasurer issues one.
+        FormRSerialRow? Serial = null,
+        bool SerialTotalChanged = false,
+        // A Form R for payments with no withdrawal behind them: Withdrawal
+        // then only carries the date (Withdrawal_ID is empty).
+        bool IsDirect = false);
 
     public async Task OnGetAsync()
     {
@@ -73,14 +85,21 @@ public class FormRModel : PageModel
             .OrderByDescending(w => w.Withdrawal_Date)
             .ToList();
 
-        AvailableYears = Withdrawals.Select(w => w.Withdrawal_Date.Year).Distinct().OrderByDescending(y => y).ToList();
+        var workbook = await _serialService.BuildWorkbookAsync();
+        DirectFormRs = workbook.Groups.Where(g => !g.IsWithdrawal && g.HasLiveSerial).ToList();
+
+        AvailableYears = Withdrawals.Select(w => w.Withdrawal_Date.Year)
+            .Concat(DirectFormRs.Select(g => g.FormDate.Year))
+            .Distinct().OrderByDescending(y => y).ToList();
         if (SelectedYear == 0)
             SelectedYear = AvailableYears.FirstOrDefault(y => y == DateTime.Today.Year, AvailableYears.FirstOrDefault());
 
         List<WithdrawalListRow> targets;
+        List<FormRGroup> directTargets;
         if (Mode == "all")
         {
-            targets = Withdrawals.Where(w => w.Withdrawal_Date.Year == SelectedYear).OrderBy(w => w.Withdrawal_Date).ToList();
+            targets = Withdrawals.Where(w => w.Withdrawal_Date.Year == SelectedYear).ToList();
+            directTargets = DirectFormRs.Where(g => g.FormDate.Year == SelectedYear).ToList();
         }
         else
         {
@@ -92,10 +111,13 @@ public class FormRModel : PageModel
 
             var single = Withdrawals.FirstOrDefault(w => w.Withdrawal_ID == SelectedWithdrawalId);
             targets = single is not null ? new List<WithdrawalListRow> { single } : new List<WithdrawalListRow>();
+            directTargets = DirectFormRs.Where(g => g.Serial!.FormR_No == SelectedWithdrawalId).ToList();
         }
 
-        if (targets.Count == 0)
+        if (targets.Count == 0 && directTargets.Count == 0)
             return;
+
+        var groupByWithdrawal = workbook.Groups.Where(g => g.IsWithdrawal).ToDictionary(g => g.WithdrawalId!);
 
         // Fetched once regardless of how many withdrawals are being
         // rendered - these don't vary per withdrawal, only the
@@ -105,21 +127,50 @@ public class FormRModel : PageModel
         var vouchers = await _bankingService.GetWithdrawalPaymentVouchersAsync();
         var (vouchersForWithdrawalPayment, _) = WithdrawalBreakdownModel.AttributeVouchers(payments, links, vouchers);
 
+        var built = new List<FormRData>();
         foreach (var withdrawal in targets)
-            FormRs.Add(await BuildFormRDataAsync(withdrawal, payments, vouchersForWithdrawalPayment));
+        {
+            var attributedVouchers = payments
+                .Where(p => p.Withdrawal_ID == withdrawal.Withdrawal_ID)
+                .SelectMany(p => vouchersForWithdrawalPayment.TryGetValue((withdrawal.Withdrawal_ID, p.Payment_ID), out var list)
+                    ? list
+                    : new List<WithdrawalPaymentVoucherRow>())
+                .ToList();
+            var paymentsForWithdrawal = payments.Where(p => p.Withdrawal_ID == withdrawal.Withdrawal_ID)
+                .Select(p => (p.Payment_ID, p.Payment_Date)).ToList();
+            var data = await BuildFormRDataAsync(withdrawal, attributedVouchers, paymentsForWithdrawal);
+            var group = groupByWithdrawal.GetValueOrDefault(withdrawal.Withdrawal_ID);
+            built.Add(data with
+            {
+                Serial = group is { HasLiveSerial: true } ? group.Serial : null,
+                SerialTotalChanged = group is { HasLiveSerial: true } && group.Serial!.Total_At_Issue != data.Total
+            });
+        }
+
+        // Form Rs for direct payments: same rendering, built from the
+        // payments listed on the serial instead of a withdrawal.
+        foreach (var g in directTargets)
+        {
+            var directVouchers = (await _serialService.GetPaymentVouchersAsync(g.PaymentIds)).ToList();
+            var header = new WithdrawalListRow { Withdrawal_ID = "", Withdrawal_Date = g.FormDate };
+            var paymentDates = g.PaymentIds.Select(id => (id, g.FirstPaymentDate ?? g.FormDate)).ToList();
+            var data = await BuildFormRDataAsync(header, directVouchers, paymentDates);
+            built.Add(data with
+            {
+                Serial = g.Serial,
+                SerialTotalChanged = g.Serial!.Total_At_Issue != data.Total,
+                IsDirect = true
+            });
+        }
+
+        FormRs = built.OrderBy(f => f.Withdrawal.Withdrawal_Date).ThenBy(f => f.Serial?.FormR_No ?? f.Withdrawal.Withdrawal_ID).ToList();
     }
 
     private async Task<FormRData> BuildFormRDataAsync(
         WithdrawalListRow withdrawal,
-        List<WithdrawalPaymentRow> payments,
-        Dictionary<(string, string), List<WithdrawalPaymentVoucherRow>> vouchersForWithdrawalPayment)
+        List<WithdrawalPaymentVoucherRow> attributedVouchers,
+        List<(string Payment_ID, DateTime Payment_Date)> paymentsForWithdrawal)
     {
-        var attributedVouchers = payments
-            .Where(p => p.Withdrawal_ID == withdrawal.Withdrawal_ID)
-            .SelectMany(p => vouchersForWithdrawalPayment.TryGetValue((withdrawal.Withdrawal_ID, p.Payment_ID), out var list)
-                ? list
-                : new List<WithdrawalPaymentVoucherRow>())
-            .ToList();
 
         var particulars = attributedVouchers
             .GroupBy(v => string.IsNullOrWhiteSpace(v.Category_Name) ? "Uncategorized" : v.Category_Name!)
@@ -161,7 +212,6 @@ public class FormRModel : PageModel
         var chairmanApproval = SummarizeApprovals(approvals, "Chairman");
         var chapterSecretaryApproval = SummarizeApprovals(approvals, "Chapter Secretary");
 
-        var paymentsForWithdrawal = payments.Where(p => p.Withdrawal_ID == withdrawal.Withdrawal_ID).ToList();
         var treasurerActionDate = paymentsForWithdrawal.Count > 0
             ? paymentsForWithdrawal.Min(p => p.Payment_Date)
             : (DateTime?)null;

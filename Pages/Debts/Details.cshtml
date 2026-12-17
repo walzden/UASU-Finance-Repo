@@ -30,6 +30,10 @@
 <div class="d-flex flex-wrap align-items-baseline gap-2 mb-1">
     <h3 class="mb-0">@d.Debt_ID</h3>
     <span class="badge @(d.SettlementStatus switch { "Settled" => "bg-success", "Partially Paid" => "bg-warning text-dark", _ => "bg-secondary" })">@d.SettlementStatus</span>
+    @if (d.Is_Reimbursement)
+    {
+        <span class="badge bg-info text-dark" title="The official paid this on the union's behalf; paying it back isn't counted in Official Totals.">Reimbursement</span>
+    }
     @if (d.SettlementStatus != "Settled")
     {
         <span class="text-muted small">@d.DaysOutstanding days outstanding</span>

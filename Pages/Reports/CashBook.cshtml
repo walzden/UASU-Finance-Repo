@@ -2,6 +2,13 @@
 @model UASU_VoucherApprovals.Pages.Reports.CashBookModel
 
 <style>
+    /* Brought forward / Carried forward / Grand total rows. */
+    tr.cb-total td { font-weight: 600; background: #f1f3f5; border-top: 2px solid #6c757d; }
+    tr.cb-total:first-child td { border-top-width: 1px; border-bottom: 2px solid #6c757d; }
+    @@media print {
+        tr.cb-total td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+
     /* Portrait (the app-wide default from uasu-theme.css) now that the
        .container width fix lets content actually fill the page - a
        slightly smaller font still helps 9 columns sit comfortably.
@@ -50,11 +57,11 @@
                      onerror="this.onerror=null; this.src='/images/uasu-logo-placeholder.svg';" />
                 <div class="text-center flex-grow-1">
                     <h4 class="fw-bold mb-0">UNIVERSITIES' ACADEMIC STAFF UNION</h4>
-                    <h5 class="mb-0">CASH BOOK</h5>
+                    <h5 class="mb-0">CASH BOOK@(Model.IsAggregated ? " (AGGREGATED)" : "")</h5>
                 </div>
             </div>
             <div class="d-flex justify-content-between border-top border-bottom py-1">
-                <span><strong>FORM V</strong></span>
+                <span><strong>FORM V@(Model.IsAggregated ? " (AGGREGATED)" : "")</strong></span>
                 <span>NO. ______________</span>
             </div>
             <div class="d-flex justify-content-between py-1 mb-2">
@@ -83,10 +90,40 @@
     }
 }
 
-<h3 class="mb-3 d-print-none">Cash Book</h3>
+<h3 class="mb-3 d-print-none">Cash Book@(Model.IsAggregated ? " - Form V (Aggregated)" : "")</h3>
 <p class="text-muted d-print-none">Mirrors the UASU Form V cash book - Money Received and Money Paid split into Cash and Bank, in chronological order, with a running balance carried on both.</p>
 
+@if (Model.IsAggregated && Model.Check is { } check)
+{
+    <p class="text-muted d-print-none">
+        Proof of concept: one paid line per Form R (numbered by its serial; a withdrawal number in grey = no serial issued yet) and one received line per
+        Form Q receipt. @Model.Rows.Count() lines here against @check.DetailedLineCount in the detailed Form V for @Model.SelectedYear.
+    </p>
+    @if (!check.Mismatches.Any())
+    {
+        <div class="alert alert-success py-2 d-print-none">
+            Balances agree with the detailed Form V on every date. Final cash @check.AggregatedFinalCash.ToString("N2"),
+            bank @check.AggregatedFinalBank.ToString("N2") in both books.
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-danger py-2 d-print-none">
+            End-of-day balances differ from the detailed Form V on @check.Mismatches.Count date(s), first
+            @check.Mismatches[0].Date.ToString("dd MMM yyyy") (cash @check.Mismatches[0].CashDiff.ToString("N2"),
+            bank @check.Mismatches[0].BankDiff.ToString("N2")).
+        </div>
+    }
+}
+
 <form method="get" class="row g-2 align-items-end mb-3 d-print-none">
+    <div class="col-auto">
+        <label class="form-label mb-0">View</label>
+        <select name="view" class="form-select" onchange="this.form.submit()">
+            <option value="" selected="@(!Model.IsAggregated)">Form V (detailed)</option>
+            <option value="aggregated" selected="@Model.IsAggregated">Form V (Aggregated)</option>
+        </select>
+    </div>
     <div class="col-auto">
         <label class="form-label mb-0">Year</label>
         <select name="year" class="form-select" onchange="this.form.submit()">
@@ -120,8 +157,12 @@
     // that follows it, where non-final pages don't. Uniformly shrinking
     // every page to make room "just in case" wastes space on pages that
     // don't need it; this only reserves room where it's actually needed.
-    const int rowsPerPage = 32;
-    const int lastPageRowBudget = 20;
+    //
+    // Both budgets are two rows below what the page can hold, to leave
+    // room for the "Brought forward" row at the top and the "Carried
+    // forward" / "Grand total" row at the bottom of each page.
+    const int rowsPerPage = 30;
+    const int lastPageRowBudget = 18;
 
     var allRows = Model.Rows.ToList();
     var pages = new List<CashBookRow[]>();
@@ -136,6 +177,12 @@
     }
     if (idx < allRows.Count)
         pages.Add(allRows.Skip(idx).ToArray());
+
+    // Running column totals, as in the physical book: each page ends with
+    // what has been received and paid (cash and bank) since the first
+    // page, the next page opens by bringing those figures forward, and the
+    // last page's total is the grand total for the whole year.
+    decimal cumRecCash = 0, cumRecBank = 0, cumPaidCash = 0, cumPaidBank = 0;
 }
 
 @if (!Model.Rows.Any())
@@ -171,12 +218,44 @@ else
                     </tr>
                 </thead>
                 <tbody>
+                    @if (p > 0)
+                    {
+                        var prev = pages[p - 1].Last();
+                        <tr class="cb-total">
+                            <td></td>
+                            <td>Brought forward</td>
+                            <td></td>
+                            <td class="text-end">@cumRecCash.ToString("N2")</td>
+                            <td class="text-end">@cumRecBank.ToString("N2")</td>
+                            <td class="text-end">@cumPaidCash.ToString("N2")</td>
+                            <td class="text-end">@cumPaidBank.ToString("N2")</td>
+                            <td class="text-end">@prev.RunningCashBalance.ToString("N2")</td>
+                            <td class="text-end">@prev.RunningBankBalance.ToString("N2")</td>
+                        </tr>
+                    }
                     @foreach (var r in pageRows)
                     {
+                        cumRecCash += r.ReceivedCash;
+                        cumRecBank += r.ReceivedBank;
+                        cumPaidCash += r.PaidCash;
+                        cumPaidBank += r.PaidBank;
                         <tr>
                             <td class="cb-date">@r.EntryDate.ToString("dd/MM/yy")</td>
                             <td>@r.Item</td>
-                            <td>@(r.Item == "Cash Withdrawal" ? r.VoucherOrReceiptNo : UASU_VoucherApprovals.Pages.Reports.CashBookModel.ShortVoucherNo(r.VoucherOrReceiptNo))</td>
+                            @* Serials print in the book's ordinary font: the red
+                               stamp belongs on the Form R itself only. *@
+                            @if (r.SerialNo is not null && r.SerialIssued)
+                            {
+                                <td>@r.SerialNo</td>
+                            }
+                            else if (r.SerialNo is not null)
+                            {
+                                <td class="formr-serial-pending" title="No Form R serial issued yet">@r.SerialNo</td>
+                            }
+                            else
+                            {
+                                <td>@(r.Item == "Cash Withdrawal" ? r.VoucherOrReceiptNo : UASU_VoucherApprovals.Pages.Reports.CashBookModel.ShortVoucherNo(r.VoucherOrReceiptNo))</td>
+                            }
                             <td class="text-end">@(r.ReceivedCash > 0 ? r.ReceivedCash.ToString("N2") : "")</td>
                             <td class="text-end">@(r.ReceivedBank > 0 ? r.ReceivedBank.ToString("N2") : "")</td>
                             <td class="text-end">@(r.PaidCash > 0 ? r.PaidCash.ToString("N2") : "")</td>
@@ -185,6 +264,17 @@ else
                             <td class="text-end">@r.RunningBankBalance.ToString("N2")</td>
                         </tr>
                     }
+                    <tr class="cb-total">
+                        <td></td>
+                        <td>@(isLastPage ? "Grand total" : "Carried forward")</td>
+                        <td></td>
+                        <td class="text-end">@cumRecCash.ToString("N2")</td>
+                        <td class="text-end">@cumRecBank.ToString("N2")</td>
+                        <td class="text-end">@cumPaidCash.ToString("N2")</td>
+                        <td class="text-end">@cumPaidBank.ToString("N2")</td>
+                        <td class="text-end">@pageRows.Last().RunningCashBalance.ToString("N2")</td>
+                        <td class="text-end">@pageRows.Last().RunningBankBalance.ToString("N2")</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
@@ -221,7 +311,7 @@ else
     </div>
 
     <div class="d-print-none">
-        <a class="btn btn-outline-secondary mb-3" href="?year=@Model.SelectedYear&handler=ExportCsv">Export CSV</a>
+        <a class="btn btn-outline-secondary mb-3" href="?year=@Model.SelectedYear&view=@Model.View&handler=ExportCsv">Export CSV</a>
         <button type="button" class="btn btn-primary mb-3" onclick="window.print()">Print / Save as PDF</button>
     </div>
 }

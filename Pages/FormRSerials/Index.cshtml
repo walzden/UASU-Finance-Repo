@@ -1,0 +1,147 @@
+@page
+@model UASU_VoucherApprovals.Pages.FormRSerials.IndexModel
+@{
+    ViewData["Title"] = "Form R serials";
+    var pending = Model.Workbook.Pending.ToList();
+    var issued = Model.Workbook.Groups.Where(g => g.HasLiveSerial).OrderBy(g => g.Serial!.Serial_Year).ThenBy(g => g.Serial!.Serial_Seq).ToList();
+    var voided = Model.Workbook.Serials.Where(s => !s.IsLive).ToList();
+}
+
+<h3 class="mb-1">Form R serials <span class="badge bg-warning text-dark align-middle" style="font-size:.6em;">Proof of concept</span></h3>
+<p class="text-muted">
+    Each Form R gets a permanent serial (R-0042/26), printed as a red stamp on the Form R and used as its line in
+    <a href="/Reports/CashBook?view=aggregated">Form V (Aggregated)</a>. Serials run without gaps within a year and are never
+    deleted: a mistaken one is voided, and what it covered goes back on the list below.
+</p>
+
+@if (!string.IsNullOrEmpty(Model.StatusMessage))
+{
+    <div class="alert alert-success">@Model.StatusMessage</div>
+}
+@if (!string.IsNullOrEmpty(Model.ErrorMessage))
+{
+    <div class="alert alert-danger">@Model.ErrorMessage</div>
+}
+
+<div class="d-flex align-items-center justify-content-between mt-4 mb-2">
+    <h5 class="mb-0">Waiting for a serial (@pending.Count)</h5>
+    @if (pending.Any())
+    {
+        <form method="post" asp-page-handler="IssueAll" data-submit-once
+              onsubmit="return confirm('Issue serials for all @pending.Count Form Rs below, in date order?');">
+            <button type="submit" class="btn btn-primary btn-sm">Issue all in date order</button>
+        </form>
+    }
+</div>
+@if (!pending.Any())
+{
+    <p class="text-muted">Every Form R with payments on it has a serial.</p>
+}
+else
+{
+    <table class="table table-sm table-bordered align-middle">
+        <thead class="table-light">
+            <tr><th>Form R date</th><th>Covers</th><th>Particulars</th><th class="text-end">Vouchers</th><th class="text-end">Total (Sh.)</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var g in pending)
+            {
+                <tr>
+                    <td>@g.FormDate.ToString("dd MMM yyyy")</td>
+                    <td>
+                        @if (g.IsWithdrawal)
+                        {
+                            <a href="/Reports/FormR?withdrawal=@g.WithdrawalId&year=@g.FormDate.Year">@g.WithdrawalId</a>
+                        }
+                        else
+                        {
+                            @g.Reference
+                        }
+                        @if (g.IsWithdrawal && g.WithdrawalRemaining > 0)
+                        {
+                            <div class="small text-warning">Sh. @g.WithdrawalRemaining.ToString("N2") of the withdrawal not yet paid out</div>
+                        }
+                        @if (g.HasUnattributedSplit)
+                        {
+                            <div class="small text-muted">Includes a split payment shared by withdrawal amount</div>
+                        }
+                    </td>
+                    <td>@g.CategorySummary(3)</td>
+                    <td class="text-end">@g.VoucherIds.Count</td>
+                    <td class="text-end">@g.Total.ToString("N2")</td>
+                    <td class="text-end">
+                        <form method="post" asp-page-handler="Issue" data-submit-once class="d-inline">
+                            <input type="hidden" name="key" value="@g.Key" />
+                            <button type="submit" class="btn btn-outline-primary btn-sm">Issue serial</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<h5 class="mt-4 mb-2">Issued (@issued.Count)</h5>
+@if (!issued.Any())
+{
+    <p class="text-muted">No Form R serials issued yet.</p>
+}
+else
+{
+    <table class="table table-sm table-bordered align-middle">
+        <thead class="table-light">
+            <tr><th>Serial</th><th>Form R date</th><th>Covers</th><th class="text-end">Total at issue</th><th class="text-end">Total now</th><th>Issued</th><th style="width:28%">Void</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var g in issued)
+            {
+                var s = g.Serial!;
+                var formRLink = g.IsWithdrawal
+                    ? $"/Reports/FormR?withdrawal={g.WithdrawalId}&year={s.Form_Date.Year}"
+                    : $"/Reports/FormR?withdrawal={s.FormR_No}&year={s.Form_Date.Year}";
+                <tr>
+                    <td><a href="@formRLink">@s.FormR_No</a></td>
+                    <td>@s.Form_Date.ToString("dd MMM yyyy")</td>
+                    <td>@(g.IsWithdrawal ? g.WithdrawalId : $"{g.PaymentIds.Count} direct payment(s)")<div class="small text-muted">@g.CategorySummary(3)</div></td>
+                    <td class="text-end">@s.Total_At_Issue.ToString("N2")</td>
+                    <td class="text-end @(g.TotalChangedSinceIssue ? "text-danger fw-semibold" : "")">
+                        @g.Total.ToString("N2")
+                        @if (g.TotalChangedSinceIssue)
+                        {
+                            <div class="small">Changed since issue</div>
+                        }
+                    </td>
+                    <td class="small">@s.Issued_Date.ToString("dd MMM yyyy")<br />@s.IssuedByName</td>
+                    <td>
+                        <form method="post" asp-page-handler="Void" data-submit-once class="d-flex gap-1"
+                              onsubmit="return confirm('Void Form R @s.FormR_No? This is final; the number stays on record as void.');">
+                            <input type="hidden" name="formRNo" value="@s.FormR_No" />
+                            <input type="text" name="reason" class="form-control form-control-sm" placeholder="Reason" required maxlength="300" />
+                            <button type="submit" class="btn btn-outline-danger btn-sm">Void</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (voided.Any())
+{
+    <h5 class="mt-4 mb-2">Voided (@voided.Count)</h5>
+    <table class="table table-sm table-bordered">
+        <thead class="table-light"><tr><th>Serial</th><th>Covered</th><th class="text-end">Total at issue</th><th>Voided</th><th>Reason</th></tr></thead>
+        <tbody>
+            @foreach (var s in voided)
+            {
+                <tr class="text-muted">
+                    <td><s>@s.FormR_No</s></td>
+                    <td>@(s.Withdrawal_ID ?? "Direct payments")</td>
+                    <td class="text-end">@s.Total_At_Issue.ToString("N2")</td>
+                    <td class="small">@s.Voided_Date?.ToString("dd MMM yyyy")<br />@s.VoidedByName</td>
+                    <td>@s.Void_Reason</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

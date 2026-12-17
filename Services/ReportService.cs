@@ -152,11 +152,12 @@ public class ReportService : IReportService
     };
 
     // Payments that only give an official back money they put up for the
-    // union (advances, BUD-020/021, and debts for a "Contribution on
-    // behalf of UASU") aren't allowances or honoraria, so they stay out
-    // of official totals. Nor do cash float retirement vouchers (SQL/040):
-    // the custodian paid that money out, they weren't paid it.
-    // OfficialReimbursementVouchers (SQL/039, SQL/040) is the one
+    // union (advances, BUD-020/021, and debts flagged Is_Reimbursement or
+    // described as a "Contribution on behalf of UASU") aren't allowances
+    // or honoraria, so they stay out of official totals. Nor do cash float
+    // retirement vouchers (SQL/040): the custodian paid that money out,
+    // they weren't paid it.
+    // OfficialReimbursementVouchers (SQL/039-041) is the one
     // definition, also used by the OfficialTotalsBy* views, so the Detail
     // sheet and hover breakdown still sum back to the totals exactly.
     private const string ExcludeReimbursementsFilter =

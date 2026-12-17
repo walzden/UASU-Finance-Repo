@@ -13,14 +13,25 @@ namespace UASU_VoucherApprovals.Pages.Reports;
 public class CashBookModel : PageModel
 {
     private readonly IReportService _reportService;
+    private readonly IFormRSerialService _serialService;
 
-    public CashBookModel(IReportService reportService)
+    public CashBookModel(IReportService reportService, IFormRSerialService serialService)
     {
         _reportService = reportService;
+        _serialService = serialService;
     }
 
     [BindProperty(SupportsGet = true, Name = "year")]
     public int SelectedYear { get; set; }
+
+    // "aggregated" = Form V (Aggregated) (SQL/042 proof of concept): one
+    // paid line per Form R serial and one received line per Form Q,
+    // instead of one line per date and budget category. Same entries,
+    // same running balances - Check proves it date by date.
+    [BindProperty(SupportsGet = true, Name = "view")]
+    public string? View { get; set; }
+    public bool IsAggregated => string.Equals(View, "aggregated", StringComparison.OrdinalIgnoreCase);
+    public AggregatedCashBook? Check { get; set; }
 
     public IEnumerable<CashBookRow> Rows { get; set; } = Enumerable.Empty<CashBookRow>();
     public IEnumerable<int> AvailableYears { get; set; } = Enumerable.Empty<int>();
@@ -32,12 +43,21 @@ public class CashBookModel : PageModel
         if (!Request.Query.ContainsKey("year"))
             SelectedYear = DateTime.Today.Year;
 
-        Rows = (await _reportService.GetCashBookAsync(SelectedYear)).ToList();
+        Rows = (await LoadRowsAsync()).ToList();
+    }
+
+    private async Task<IEnumerable<CashBookRow>> LoadRowsAsync()
+    {
+        if (!IsAggregated)
+            return await _reportService.GetCashBookAsync(SelectedYear);
+
+        Check = await _serialService.GetAggregatedCashBookAsync(SelectedYear);
+        return Check.Rows;
     }
 
     public async Task<IActionResult> OnGetExportCsvAsync()
     {
-        var rows = await _reportService.GetCashBookAsync(SelectedYear);
+        var rows = await LoadRowsAsync();
         var csv = CsvExport.Build(
             new[] { "Date", "Item", "Voucher/Receipt No.", "Received Cash", "Received Bank", "Paid Cash", "Paid Bank", "Cash Balance", "Bank Balance" },
             rows.Select(r => new object?[]
@@ -47,7 +67,7 @@ public class CashBookModel : PageModel
                 r.RunningCashBalance, r.RunningBankBalance
             }));
 
-        return File(csv, "text/csv", $"CashBook_{SelectedYear}.csv");
+        return File(csv, "text/csv", $"CashBook{(IsAggregated ? "_Aggregated" : "")}_{SelectedYear}.csv");
     }
 
     // The full Voucher_ID ("UASU-MMU-0106/26") is wider than the printed

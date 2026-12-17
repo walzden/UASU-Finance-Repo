@@ -98,3 +98,32 @@ a:hover {
 .field-validation-valid {
     display: none;
 }
+
+/* --------------------------------------------------------------------
+   Red "numbering machine" stamp for the Form R serial - Form R only (SQL/042
+   proof of concept). Uses fonts every Windows machine already has -
+   no web font is downloaded - plus a faint noise mask so the ink looks
+   uneven, as a real rubber stamp does. print-color-adjust keeps it red
+   when printed (browsers otherwise print coloured text grey to save ink).
+   -------------------------------------------------------------------- */
+.formr-serial-stamp {
+    display: inline-block;
+    font-family: "Courier New", Courier, "Lucida Console", monospace;
+    font-weight: 700;
+    font-size: 1.35rem;
+    letter-spacing: .12em;
+    line-height: 1.1;
+    color: #c8102e;
+    border: 2px solid #c8102e;
+    border-radius: 4px;
+    padding: .1em .45em;
+    transform: rotate(-2.5deg);
+    white-space: nowrap;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='7'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.9'/></filter><rect width='120' height='60' filter='url(%23n)'/></svg>");
+    mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='7'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.9'/></filter><rect width='120' height='60' filter='url(%23n)'/></svg>");
+}
+.formr-serial-stamp .formr-serial-no { font-size: .7em; letter-spacing: 0; margin-right: .3em; }
+/* Form V (Aggregated): a Form R that hasn't had a serial issued yet. */
+.formr-serial-pending { color: #6c757d; }

@@ -77,6 +77,18 @@
                         @w.Withdrawal_ID - @w.Withdrawal_Date.ToString("dd MMM yyyy") (Sh. @w.Amount.ToString("N2"))
                     </option>
                 }
+                @{ var directThisYear = Model.DirectFormRs.Where(g => g.FormDate.Year == Model.SelectedYear).ToList(); }
+                @if (directThisYear.Any())
+                {
+                    <optgroup label="Direct payments (no withdrawal)">
+                        @foreach (var g in directThisYear)
+                        {
+                            <option value="@g.Serial!.FormR_No" selected="@(Model.SelectedWithdrawalId == g.Serial.FormR_No)">
+                                @g.Serial.FormR_No - @g.FormDate.ToString("dd MMM yyyy") (Sh. @g.Total.ToString("N2"))
+                            </option>
+                        }
+                    </optgroup>
+                }
             </select>
         </div>
     }
@@ -141,10 +153,31 @@
             <div class="d-flex justify-content-between align-items-center border-top border-bottom py-2 mb-3">
                 <strong>FORM: R</strong>
                 <h5 class="fw-bold mb-0">PAYMENT VOUCHER</h5>
-                <strong class="text-danger">No. @w.Withdrawal_ID</strong>
+                @if (f.Serial is not null)
+                {
+                    <span class="formr-serial-stamp"><span class="formr-serial-no">Nº</span>@f.Serial.FormR_No</span>
+                }
+                else
+                {
+                    <strong class="text-danger">No. @w.Withdrawal_ID</strong>
+                }
             </div>
 
-            <p class="mb-3">Date: <strong>@w.Withdrawal_Date.ToString("dd/MM/yyyy")</strong></p>
+            <div class="d-flex justify-content-between mb-3">
+                <p class="mb-0">Date: <strong>@w.Withdrawal_Date.ToString("dd/MM/yyyy")</strong></p>
+                @if (f.Serial is not null)
+                {
+                    <p class="mb-0 small text-muted">@(f.IsDirect ? "Direct payments (no bank withdrawal)" : $"Withdrawal {w.Withdrawal_ID}")</p>
+                }
+            </div>
+            @if (f.Serial is null)
+            {
+                <div class="alert alert-secondary py-1 small d-print-none">No Form R serial issued yet for this withdrawal - the Treasurer issues one on the Form R Serials page.</div>
+            }
+            else if (f.SerialTotalChanged)
+            {
+                <div class="alert alert-warning py-1 small d-print-none">The total below differs from Sh. @f.Serial.Total_At_Issue.ToString("N2") recorded when @f.Serial.FormR_No was issued - payments behind it have changed since.</div>
+            }
 
             <table class="table table-bordered table-sm mb-2">
                 <thead class="table-light">
