@@ -1,10 +1,8 @@
 -- No USE statement on purpose: run this with the target database chosen
--- explicitly (sqlcmd -d UASU_Finance_Preview, or the SSMS database
--- picker), so it can't land on the live database by accident.
---
--- PROOF OF CONCEPT: apply to UASU_Finance_Preview only. Do not run it on
--- UASU_Finance_Web until the Form R serial / Form V (Aggregated) design
--- has been signed off, and take a backup before you do.
+-- explicitly (sqlcmd -I -d <database>, or the SSMS database picker), so it
+-- can't land on the wrong database by accident. Take a backup before
+-- running it on UASU_Finance_Web. Applied to UASU_Finance_Web on
+-- 2026-12-18 (after UASU_Finance_Preview).
 
 -- ====================================================================
 -- Stored Form R serial numbers.

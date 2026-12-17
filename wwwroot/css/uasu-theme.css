@@ -100,8 +100,8 @@ a:hover {
 }
 
 /* --------------------------------------------------------------------
-   Red "numbering machine" stamp for the Form R serial - Form R only (SQL/042
-   proof of concept). Uses fonts every Windows machine already has -
+   Red "numbering machine" stamp for the Form R serial - Form R only
+   (SQL/042). Uses fonts every Windows machine already has -
    no web font is downloaded - plus a faint noise mask so the ink looks
    uneven, as a real rubber stamp does. print-color-adjust keeps it red
    when printed (browsers otherwise print coloured text grey to save ink).

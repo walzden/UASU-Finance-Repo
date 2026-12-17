@@ -8,7 +8,7 @@ using UASU_VoucherApprovals.Pages.Reports;
 namespace UASU_VoucherApprovals.Services;
 
 // Stored Form R serials (SQL/042) and the Form V (Aggregated) cash book
-// built on them - PROOF OF CONCEPT, applied to UASU_Finance_Preview only.
+// built on them.
 //
 // Every expense payment is cut into "pieces" once, here, and both the
 // serial pages and Form V (Aggregated) read the same pieces, so a Form R's
