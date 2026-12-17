@@ -96,7 +96,7 @@
 @if (Model.IsAggregated && Model.Check is { } check)
 {
     <p class="text-muted d-print-none">
-        Proof of concept: one paid line per Form R (numbered by its serial; a withdrawal number in grey = no serial issued yet) and one received line per
+        One paid line per Form R (numbered by its serial; a withdrawal number in grey = no serial issued yet) and one received line per
         Form Q receipt. @Model.Rows.Count() lines here against @check.DetailedLineCount in the detailed Form V for @Model.SelectedYear.
     </p>
     @if (!check.Mismatches.Any())

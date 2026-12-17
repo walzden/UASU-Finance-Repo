@@ -7,7 +7,7 @@
     var voided = Model.Workbook.Serials.Where(s => !s.IsLive).ToList();
 }
 
-<h3 class="mb-1">Form R serials <span class="badge bg-warning text-dark align-middle" style="font-size:.6em;">Proof of concept</span></h3>
+<h3 class="mb-1">Form R serials</h3>
 <p class="text-muted">
     Each Form R gets a permanent serial (R-0042/26), printed as a red stamp on the Form R and used as its line in
     <a href="/Reports/CashBook?view=aggregated">Form V (Aggregated)</a>. Serials run without gaps within a year and are never

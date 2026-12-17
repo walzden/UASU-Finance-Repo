@@ -24,7 +24,7 @@ public class CashBookModel : PageModel
     [BindProperty(SupportsGet = true, Name = "year")]
     public int SelectedYear { get; set; }
 
-    // "aggregated" = Form V (Aggregated) (SQL/042 proof of concept): one
+    // "aggregated" = Form V (Aggregated) (SQL/042): one
     // paid line per Form R serial and one received line per Form Q,
     // instead of one line per date and budget category. Same entries,
     // same running balances - Check proves it date by date.
