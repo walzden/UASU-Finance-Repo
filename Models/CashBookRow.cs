@@ -18,6 +18,12 @@ public class CashBookRow
     public decimal PaidCash { get; set; }
     public decimal PaidBank { get; set; }
 
+    // Form V (Aggregated) only: the line's Form R or Form Q serial, printed
+    // as a red stamp when SerialIssued, or greyed out ("no serial yet")
+    // for a Form R that hasn't been issued.
+    public string? SerialNo { get; set; }
+    public bool SerialIssued { get; set; }
+
     public decimal RunningCashBalance { get; set; }
     public decimal RunningBankBalance { get; set; }
 }
