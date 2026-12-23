@@ -8,10 +8,10 @@ using UASU_VoucherApprovals.Services;
 
 namespace UASU_VoucherApprovals.Pages.Approvals;
 
-// Restricted at the ASP.NET Core level to the two roles that can approve
-// at all - the database trigger (trg_Voucher_Approvals_Validate) still
+// Restricted at the ASP.NET Core level to the roles that take part in
+// approval (the two approvers, plus treasury for countersigns) - the database trigger (trg_Voucher_Approvals_Validate) still
 // enforces the same rule independently, so a bug here can't bypass it.
-[Authorize(Policy = "Approvers")]
+[Authorize(Policy = "VoucherApprovers")]
 public class IndexModel : PageModel
 {
     private readonly IVoucherService _voucherService;

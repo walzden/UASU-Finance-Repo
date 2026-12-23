@@ -10,11 +10,11 @@
         @Model.Description
         @if (Model.IsOwnVoucher)
         {
-            <div class="small text-danger mt-1"><strong>Flag:</strong> you are the payee on this voucher. You may approve it, but it will be a flagged self-approval and the other approver must still sign off separately.</div>
+            <div class="small text-danger mt-1"><strong>Flag:</strong> you are the payee on this voucher. You may approve it, but it is only fully approved once the treasury officer who did not prepare it countersigns.</div>
         }
         else if (Model.PayeeRole is "Chairman" or "Chapter Secretary")
         {
-            <div class="small text-warning-emphasis mt-1"><strong>Flag:</strong> the payee is the @Model.PayeeRole (an approver). They may sign it too, as a flagged self-approval, so your independent sign-off is still needed.</div>
+            <div class="small text-warning-emphasis mt-1"><strong>Flag:</strong> the payee is the @Model.PayeeRole (an approver), so it also needs a treasury countersign.</div>
         }
         @if (!string.IsNullOrWhiteSpace(Model.Supersedes_Voucher_ID))
         {
@@ -28,7 +28,10 @@
         @if (Model.ChairmanRejected) { <span class="badge bg-danger">Chairman rejected</span> }
         @if (Model.ChapterSecretaryApproved) { <span class="badge bg-success">Chapter Sec. approved</span> }
         @if (Model.ChapterSecretaryRejected) { <span class="badge bg-danger">Chapter Sec. rejected</span> }
-        @if (!Model.ChairmanApproved && !Model.ChairmanRejected && !Model.ChapterSecretaryApproved && !Model.ChapterSecretaryRejected)
+        @if (Model.TreasuryApproved) { <span class="badge bg-success">Treasury countersigned</span> }
+        @if (Model.NeedsTreasury && !Model.TreasuryApproved) { <span class="badge bg-warning text-dark">Needs treasury countersign</span> }
+        @if (!string.IsNullOrEmpty(Model.CreatedByName)) { <div class="small text-muted mt-1">Prepared by @Model.CreatedByName</div> }
+        @if (!Model.ChairmanApproved && !Model.ChairmanRejected && !Model.ChapterSecretaryApproved && !Model.ChapterSecretaryRejected && !Model.TreasuryApproved)
         {
             <span class="text-muted">None yet</span>
         }

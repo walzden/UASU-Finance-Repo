@@ -31,7 +31,7 @@ public interface ICashFloatService
     Task DeleteReceiptAsync(string floatId, int receiptLineId);
     Task<CashFloatAttachment?> GetReceiptAttachmentAsync(int receiptLineId);
 
-    Task<IReadOnlyList<string>> RetireAsync(string floatId, IReadOnlyCollection<int> receiptLineIds);
+    Task<IReadOnlyList<string>> RetireAsync(string floatId, IReadOnlyCollection<int> receiptLineIds, string createdBy);
     Task<IEnumerable<CashFloatVoucherRow>> GetRetirementVouchersAsync(string floatId);
     Task<string> SettleAsync(string floatId, IReadOnlyCollection<string> voucherIds);
 
@@ -322,7 +322,7 @@ public class CashFloatService : ICashFloatService
     // custodian. The vouchers then wait for normal approval.
     // ------------------------------------------------------------------
 
-    public async Task<IReadOnlyList<string>> RetireAsync(string floatId, IReadOnlyCollection<int> receiptLineIds)
+    public async Task<IReadOnlyList<string>> RetireAsync(string floatId, IReadOnlyCollection<int> receiptLineIds, string createdBy)
     {
         if (receiptLineIds.Count == 0)
             throw new InvalidOperationException("Tick at least one receipt to retire.");
@@ -364,11 +364,11 @@ public class CashFloatService : ICashFloatService
                 DECLARE @Inserted TABLE (Voucher_ID NVARCHAR(20));
                 INSERT INTO Vouchers
                     (VoucherDate, Transaction_Type, Budget_Link, Official_Link, Amount,
-                     [Description], Payee_Category, Is_Travel_Expense)
+                     [Description], Payee_Category, Is_Travel_Expense, Created_By)
                 OUTPUT INSERTED.Voucher_ID INTO @Inserted
                 VALUES
                     (@VoucherDate, 'Expense', @BudgetLink, @OfficialId, @Amount,
-                     @Description, 'Official', 0);
+                     @Description, 'Official', 0, @CreatedBy);
                 SELECT Voucher_ID FROM @Inserted;";
 
             // One UPDATE per voucher, so trg_CashFloatReceipts_Validate sees
@@ -387,7 +387,8 @@ public class CashFloatService : ICashFloatService
                     BudgetLink = group.Key,
                     OfficialId = flt.Custodian_ID,
                     Amount = lines.Sum(r => r.Amount),
-                    Description = BuildRetirementDescription(floatId, flt.Purpose, lines)
+                    Description = BuildRetirementDescription(floatId, flt.Purpose, lines),
+                    CreatedBy = createdBy
                 }, transaction);
 
                 await conn.ExecuteAsync(linkReceipts, new

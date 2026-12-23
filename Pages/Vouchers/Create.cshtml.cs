@@ -104,7 +104,7 @@ public class CreateModel : PageModel
                     return Page();
             }
 
-            var voucherId = await _voucherService.CreateVoucherAsync(Input);
+            var voucherId = await _voucherService.CreateVoucherAsync(Input, CurrentOfficialId);
 
             // Post/Redirect/Get: the browser ends up on a plain GET of a
             // blank form, so pressing Refresh (or Back then Forward)

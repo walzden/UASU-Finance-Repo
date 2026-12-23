@@ -174,6 +174,9 @@ public class DebtService : IDebtService
                        WHEN rj.Voucher_ID IS NOT NULL THEN rj.Comments
                        WHEN vas.FullyApproved = 0 AND (vas.ChairmanApproved = 1 OR vas.ChapterSecretaryApproved = 1)
                            THEN CASE WHEN vas.ChairmanApproved = 1 THEN 'Chairman approved' ELSE 'Chapter Secretary approved' END
+                                + CASE WHEN vas.NeedsTreasury = 1 AND vas.TreasuryApproved = 0 THEN ', awaiting treasury countersign' ELSE '' END
+                       WHEN vas.FullyApproved = 0 AND vas.TreasuryApproved = 1
+                           THEN 'Treasury countersigned, awaiting Chairman or Chapter Secretary'
                    END AS StatusNote
             FROM links l
             INNER JOIN Vouchers v ON v.Voucher_ID = l.Voucher_ID

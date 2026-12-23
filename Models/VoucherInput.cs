@@ -141,12 +141,13 @@ public class PendingVoucherRow
 
     public bool ChairmanApproved { get; set; }
     public bool ChapterSecretaryApproved { get; set; }
+    public bool TreasuryApproved { get; set; }
 
     // Retires cash float receipts - corrected by rejection (which releases
     // the receipts), never voided; SQL/033 refuses it either way.
     public bool IsFloatVoucher { get; set; }
 
-    public bool CanEdit => !ChairmanApproved && !ChapterSecretaryApproved;
+    public bool CanEdit => !ChairmanApproved && !ChapterSecretaryApproved && !TreasuryApproved;
 }
 
 // A live (not rejected, not voided) voucher that looks like the one being

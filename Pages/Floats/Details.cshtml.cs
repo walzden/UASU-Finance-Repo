@@ -72,7 +72,7 @@ public class DetailsModel : PageModel
     {
         return await RunAsync(null, null, async () =>
         {
-            var voucherIds = await _floatService.RetireAsync(Id, receiptIds);
+            var voucherIds = await _floatService.RetireAsync(Id, receiptIds, CurrentOfficialId);
             return $"Raised {string.Join(", ", voucherIds)} for approval. Settle {(voucherIds.Count == 1 ? "it" : "them")} here once the Chairman and Chapter Secretary have approved.";
         });
     }

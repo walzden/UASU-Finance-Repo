@@ -47,12 +47,13 @@ Browser --HTTPS--> Razor Pages app
 
 Two ASP.NET Core policies, registered in `Program.cs`, gate what each of the four officer roles can reach:
 
-- **`Approvers`** (Chairman, Chapter Secretary) — the Approvals page only. They can also read Reports (open to any logged-in user) but have no route to create a voucher, debt, payment, acknowledgement, or login.
-- **`TreasuryAdmin`** (Treasurer, Deputy Treasurer) — every creation/admin page (New Voucher, New Debt, Record Payment, Acknowledge Receipt, Add Logins). Deliberately excludes the Approvals page, so Treasurer/Deputy Treasurer can prepare and pay but not approve their own work.
+- **`Approvers`** (Chairman, Chapter Secretary) — approval only. They can also read Reports (open to any logged-in user) but have no route to create a voucher, debt, payment, acknowledgement, or login.
+- **`TreasuryAdmin`** (Treasurer, Deputy Treasurer) — every creation/admin page (New Voucher, New Debt, Record Payment, Acknowledge Receipt, Add Logins).
+- **`VoucherApprovers`** (all four) — the Approvals page. Since `SQL/043`, ONE sign-off from the Chairman or the Chapter Secretary fully approves an ordinary voucher. A voucher paying the Chairman or the Chapter Secretary also needs a countersign from the treasury officer who did not prepare it (`Vouchers.Created_By`; either one when it is NULL, i.e. created before 043); the payee may give the Chairman/Chapter Secretary sign-off themselves. Treasury officers countersign nothing else and never their own vouchers. Vouchers approved under the old two-signature rule stay approved. Every voucher insert must set `Created_By` to the signed-in official.
 
 The nav bar/home page hiding links a role can't use is a convenience, not the security boundary — the `[Authorize(Policy = ...)]` attribute on each `PageModel` is what actually enforces it.
 
-**The same separation-of-duties rule is re-checked independently at the database layer** by triggers (`trg_Voucher_Approvals_Validate`, `trg_PaymentAllocations_RequireApproval`), so it holds even if a bug in the app layer, or some other future caller, tries to write to the database directly. When adding a new mutating operation, expect a matching trigger may reject it with a `SqlException` — catch it and surface `ex.Message` rather than letting it raise as an unhandled error, matching the existing pattern in every `OnPost*` handler.
+**The same separation-of-duties rule is re-checked independently at the database layer** by triggers (`trg_Voucher_Approvals_Validate`, `VoucherApprovalStatus.FullyApproved`, `trg_PaymentAllocations_RequireApproval`), so it holds even if a bug in the app layer, or some other future caller, tries to write to the database directly. When adding a new mutating operation, expect a matching trigger may reject it with a `SqlException` — catch it and surface `ex.Message` rather than letting it raise as an unhandled error, matching the existing pattern in every `OnPost*` handler.
 
 A global middleware in `Program.cs` (after `UseAuthorization`, before `MapRazorPages`) force-redirects any authenticated request to `/Account/ChangePassword` while the `MustChangePassword` claim is `true`, except that page and `/Account/Logout` — this runs on every request, not just immediately after login, so a direct URL can't bypass it.
 
