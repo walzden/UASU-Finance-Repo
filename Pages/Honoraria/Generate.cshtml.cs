@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +12,8 @@ namespace UASU_VoucherApprovals.Pages.Honoraria;
 [Authorize(Policy = "TreasuryAdmin")]
 public class GenerateModel : PageModel
 {
+    private string CurrentOfficialId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
     private readonly IHonorariaService _honorariaService;
     private readonly IVoucherService _voucherService;
 
@@ -89,7 +92,7 @@ public class GenerateModel : PageModel
         try
         {
             var ids = await _honorariaService.GenerateAsync(
-                EffectiveDescription, VoucherDate ?? DateTime.Today, Budget_Link, SelectedOfficials);
+                EffectiveDescription, VoucherDate ?? DateTime.Today, Budget_Link, SelectedOfficials, CurrentOfficialId);
             StatusMessage =
                 $"Created {ids.Count} voucher(s) for \"{EffectiveDescription}\" ({ids.First()} to {ids.Last()}). They now await approval under Pending Vouchers.";
             return RedirectToPage(new

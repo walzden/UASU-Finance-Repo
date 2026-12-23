@@ -1,7 +1,17 @@
 @page
 @model UASU_VoucherApprovals.Pages.Approvals.IndexModel
 
-<h3 class="mb-3">Vouchers awaiting your approval</h3>
+<h3 class="mb-2">Vouchers awaiting your approval</h3>
+<p class="text-muted small mb-3">
+    @if (User.IsInRole("Treasurer") || User.IsInRole("Deputy Treasurer"))
+    {
+        @:Vouchers paying the Chairman or the Chapter Secretary need your countersign, as the treasury officer who did not prepare them.
+    }
+    else
+    {
+        @:One sign-off from either the Chairman or the Chapter Secretary approves a voucher. Vouchers paying the Chairman or the Chapter Secretary also need a treasury countersign.
+    }
+</p>
 
 @if (!string.IsNullOrEmpty(Model.StatusMessage))
 {
@@ -97,7 +107,7 @@ else
                                     Also approve the @ownTotal voucher@(ownTotal == 1 ? "" : "s") payable to me
                                 </label>
                             </div>
-                            <div class="small">Left out unless ticked. The other approver still has to sign them off separately.</div>
+                            <div class="small">Left out unless ticked. They also need the treasury countersign before they can be paid.</div>
                         </div>
                     }
 
@@ -150,7 +160,7 @@ else
                         <th>Payee</th>
                         <th>Amount</th>
                         <th>Description</th>
-                        <th>Other approver</th>
+                        <th>Sign-offs so far</th>
                         <th style="width:280px;">Decision</th>
                     </tr>
                 </thead>
@@ -180,7 +190,7 @@ else
                     <th>Payee</th>
                     <th>Amount</th>
                     <th>Description</th>
-                    <th>Other approver</th>
+                    <th>Sign-offs so far</th>
                     <th style="width:280px;">Decision</th>
                 </tr>
             </thead>

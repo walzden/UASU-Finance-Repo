@@ -15,7 +15,7 @@ public interface IVoucherService
     Task<IEnumerable<OfficialOption>> GetOfficialsAsync();
     Task<IEnumerable<SimpleOption>> GetSuppliersAsync();
     Task<IEnumerable<RejectedVoucherRow>> GetRejectedVouchersAwaitingCorrectionAsync();
-    Task<string> CreateVoucherAsync(VoucherInputModel input);
+    Task<string> CreateVoucherAsync(VoucherInputModel input, string createdBy);
     Task<IReadOnlyList<PossibleDuplicateRow>> FindPossibleDuplicatesAsync(VoucherInputModel input);
 
     Task<IEnumerable<PendingVoucherRow>> GetPendingVouchersAsync();
@@ -75,6 +75,8 @@ public class VoucherService : IVoucherService
                 COALESCE(o.FullName, s.Business_Name, v.Manual_Payee_Name) AS PayeeDisplay,
                 vas.ChairmanApproved, vas.ChapterSecretaryApproved,
                 vas.ChairmanRejected, vas.ChapterSecretaryRejected,
+                vas.NeedsTreasury, vas.TreasuryApproved,
+                cb.FullName AS CreatedByName,
                 v.Supersedes_Voucher_ID,
                 (SELECT TOP 1 va2.Comments
                  FROM Voucher_Approvals va2
@@ -93,8 +95,21 @@ public class VoucherService : IVoucherService
             LEFT JOIN Ref_Suppliers s ON s.Supplier_ID = v.Supplier_Link
             LEFT JOIN VoucherApprovalStatus vas ON vas.Voucher_ID = v.Voucher_ID
             LEFT JOIN Ref_BudgetCodes bc ON bc.Budget_ID = v.Budget_Link
+            LEFT JOIN Ref_Officials cb ON cb.OfficialID = v.Created_By
             WHERE v.Is_Legacy = 0
               AND v.Voided_Date IS NULL
+              AND ISNULL(vas.FullyApproved, 0) = 0
+              -- SQL/043: one Chairman/Chapter Secretary sign-off approves an
+              -- ordinary voucher, so it leaves both their queues once either
+              -- signs. Treasury officers see only vouchers paying the Chairman
+              -- or Chapter Secretary that still need their countersign, and
+              -- never one they prepared (trg_Voucher_Approvals_Validate
+              -- enforces the same).
+              AND (
+                    (@IsTreasury = 0 AND ISNULL(vas.ChairmanApproved, 0) = 0 AND ISNULL(vas.ChapterSecretaryApproved, 0) = 0)
+                 OR (@IsTreasury = 1 AND vas.NeedsTreasury = 1 AND vas.TreasuryApproved = 0
+                     AND ISNULL(v.Created_By, N'') <> @OfficialID AND ISNULL(v.Official_Link, N'') <> @OfficialID)
+              )
               -- Income is recorded directly (VoucherPaymentEligible treats
               -- every Income voucher as payment-eligible regardless of
               -- approval - see SQL/021) rather than routed through
@@ -117,7 +132,7 @@ public class VoucherService : IVoucherService
             )
             ORDER BY v.VoucherDate;";
 
-        return await conn.QueryAsync<PendingApproval>(sql, new { OfficialID = officialId });
+        return await conn.QueryAsync<PendingApproval>(sql, new { OfficialID = officialId, IsTreasury = role is "Treasurer" or "Deputy Treasurer" });
     }
 
     public async Task SubmitApprovalAsync(string voucherId, string officialId, string status, string? comments)
@@ -339,7 +354,7 @@ public class VoucherService : IVoucherService
             throw new InvalidOperationException($"Voucher {voucherId} was not found or is already voided.");
     }
 
-    public async Task<string> CreateVoucherAsync(VoucherInputModel input)
+    public async Task<string> CreateVoucherAsync(VoucherInputModel input, string createdBy)
     {
         using var conn = _db.CreateConnection();
 
@@ -356,16 +371,18 @@ public class VoucherService : IVoucherService
                 (VoucherDate, Transaction_Type, Budget_Link, Official_Link, Supplier_Link,
                  Amount, [Description], Manual_Payee_Name, Manual_Payee_Address, Payee_Category, Debt_link,
                  Is_Travel_Expense, Traveler_Name, Travel_From, Travel_To, Travel_Mode, Travel_Date, Travel_Reason,
-                 Supersedes_Voucher_ID)
+                 Supersedes_Voucher_ID, Created_By)
             OUTPUT INSERTED.Voucher_ID INTO @Inserted
             VALUES
                 (@VoucherDate, @Transaction_Type, @Budget_Link, @Official_Link, @Supplier_Link,
                  @Amount, @Description, @Manual_Payee_Name, @Manual_Payee_Address, @Payee_Category, @Debt_Link,
                  @Is_Travel_Expense, @Traveler_Name, @Travel_From, @Travel_To, @Travel_Mode, @Travel_Date, @Travel_Reason,
-                 @Supersedes_Voucher_ID);
+                 @Supersedes_Voucher_ID, @Created_By);
             SELECT Voucher_ID FROM @Inserted;";
 
-        var voucherId = await conn.ExecuteScalarAsync<string>(sql, input);
+        var insertParams = new DynamicParameters(input);
+        insertParams.Add("Created_By", createdBy);
+        var voucherId = await conn.ExecuteScalarAsync<string>(sql, insertParams);
 
         // Income recorded as already received (the normal case - money's
         // usually already in the account, M-Pesa, or cash by the time
@@ -414,7 +431,7 @@ public class VoucherService : IVoucherService
                    v.Payee_Category, v.Official_Link, v.Supplier_Link, v.Manual_Payee_Name, v.Manual_Payee_Address,
                    v.Budget_Link, v.Debt_link AS Debt_Link,
                    v.Is_Travel_Expense, v.Traveler_Name, v.Travel_From, v.Travel_To, v.Travel_Mode, v.Travel_Date, v.Travel_Reason,
-                   vas.ChairmanApproved, vas.ChapterSecretaryApproved,
+                   vas.ChairmanApproved, vas.ChapterSecretaryApproved, vas.TreasuryApproved,
                    CAST(CASE WHEN EXISTS (SELECT 1 FROM CashFloatReceipts r WHERE r.Voucher_ID = v.Voucher_ID)
                         THEN 1 ELSE 0 END AS bit) AS IsFloatVoucher
             FROM Vouchers v

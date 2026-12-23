@@ -14,6 +14,12 @@ public class PendingApproval
     public bool ChairmanRejected { get; set; }
     public bool ChapterSecretaryRejected { get; set; }
 
+    // SQL/043: a voucher paying the Chairman or the Chapter Secretary also
+    // needs a countersign from the treasury officer who did not prepare it.
+    public bool NeedsTreasury { get; set; }
+    public bool TreasuryApproved { get; set; }
+    public string? CreatedByName { get; set; }
+
     // Backs the "bulk approve" grouping on Approvals/Index - vouchers on
     // the same Budget_ID whose VoucherDate falls in the same Monday-
     // starting week get bundled into one group with a single "Approve

@@ -13,7 +13,7 @@ public interface IHonorariaService
 
     Task<IEnumerable<HonorariaPreviewRow>> GetPreviewAsync(string description);
     Task<IReadOnlyList<string>> GenerateAsync(string description, DateTime voucherDate, string budgetLink,
-        IReadOnlyCollection<string> officialIds);
+        IReadOnlyCollection<string> officialIds, string createdBy);
 }
 
 public class HonorariaService : IHonorariaService
@@ -84,7 +84,7 @@ public class HonorariaService : IHonorariaService
     // rather than taken from the page, so amounts can never be tampered
     // with from the form.
     public async Task<IReadOnlyList<string>> GenerateAsync(string description, DateTime voucherDate, string budgetLink,
-        IReadOnlyCollection<string> officialIds)
+        IReadOnlyCollection<string> officialIds, string createdBy)
     {
         using var conn = (SqlConnection)_db.CreateConnection();
         conn.Open();
@@ -112,11 +112,11 @@ public class HonorariaService : IHonorariaService
                 DECLARE @Inserted TABLE (Voucher_ID NVARCHAR(20));
                 INSERT INTO Vouchers
                     (VoucherDate, Transaction_Type, Budget_Link, Official_Link, Amount,
-                     [Description], Payee_Category, Is_Travel_Expense)
+                     [Description], Payee_Category, Is_Travel_Expense, Created_By)
                 OUTPUT INSERTED.Voucher_ID INTO @Inserted
                 VALUES
                     (@VoucherDate, 'Expense', @BudgetLink, @OfficialId, @Amount,
-                     @Description, 'Official', 0);
+                     @Description, 'Official', 0, @CreatedBy);
                 SELECT Voucher_ID FROM @Inserted;";
 
             var voucherIds = new List<string>();
@@ -128,7 +128,8 @@ public class HonorariaService : IHonorariaService
                     BudgetLink = budgetLink,
                     OfficialId = row.OfficialID,
                     Amount = row.Amount,
-                    Description = description
+                    Description = description,
+                    CreatedBy = createdBy
                 }, transaction);
                 voucherIds.Add(id!);
             }

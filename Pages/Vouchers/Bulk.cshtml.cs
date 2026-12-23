@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -10,6 +11,8 @@ namespace UASU_VoucherApprovals.Pages.Vouchers;
 [Authorize(Policy = "TreasuryAdmin")]
 public class BulkModel : PageModel
 {
+    private string CurrentOfficialId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
     private readonly IBulkVoucherService _bulkVoucherService;
     private readonly IVoucherService _voucherService;
 
@@ -73,7 +76,7 @@ public class BulkModel : PageModel
         {
             var ids = await _bulkVoucherService.CreateAsync(
                 Input.VoucherDate, Input.Budget_Link, Input.Description,
-                selected.ToDictionary(l => l.OfficialID, l => l.Amount!.Value));
+                selected.ToDictionary(l => l.OfficialID, l => l.Amount!.Value), CurrentOfficialId);
 
             StatusMessage =
                 $"Created {ids.Count} voucher(s) for \"{Input.Description.Trim()}\" ({ids.First()} to {ids.Last()}), " +

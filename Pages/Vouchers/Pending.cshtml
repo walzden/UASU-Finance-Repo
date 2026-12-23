@@ -88,6 +88,7 @@ else
                     <td>
                         @if (v.ChairmanApproved) { <span class="badge bg-success">Chairman approved</span> }
                         @if (v.ChapterSecretaryApproved) { <span class="badge bg-success">Chapter Sec. approved</span> }
+                        @if (v.TreasuryApproved) { <span class="badge bg-success">Treasury countersigned</span> }
                         @if (v.CanEdit) { <span class="text-muted">None yet</span> }
                     </td>
                     <td class="d-print-none text-nowrap" onclick="event.stopPropagation()">

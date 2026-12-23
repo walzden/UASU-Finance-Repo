@@ -55,6 +55,12 @@ builder.Services.AddAuthorization(options =>
     // Chairman/Chapter Secretary: approve vouchers, view reports - nothing else.
     options.AddPolicy("Approvers", policy => policy.RequireRole("Chairman", "Chapter Secretary"));
 
+    // The Approvals page: the two approvers, plus the treasury officers, who
+    // countersign vouchers paying the Chairman or the Chapter Secretary
+    // (SQL/043). Which vouchers each one sees, and may decide, is narrowed by
+    // VoucherService.GetPendingApprovalsAsync and trg_Voucher_Approvals_Validate.
+    options.AddPolicy("VoucherApprovers", policy => policy.RequireRole("Chairman", "Chapter Secretary", "Treasurer", "Deputy Treasurer"));
+
     // Treasurer/Deputy Treasurer: everything that creates or records
     // data (vouchers, debts, payments, acknowledgements, new logins).
     // Deliberately does NOT include approval - trg_Voucher_Approvals_

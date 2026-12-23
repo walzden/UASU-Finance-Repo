@@ -31,7 +31,7 @@
                                 <li><a class="dropdown-item" href="/Activities/History">Activity History</a></li>
                             </ul>
                         </li>
-                        @if (User.IsInRole("Chairman") || User.IsInRole("Chapter Secretary"))
+                        @if (User.IsInRole("Chairman") || User.IsInRole("Chapter Secretary") || isTreasuryAdmin)
                         {
                             <li class="nav-item"><a class="nav-link" href="/Approvals">Pending Approvals</a></li>
                         }

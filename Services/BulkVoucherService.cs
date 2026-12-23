@@ -14,7 +14,7 @@ public interface IBulkVoucherService
 {
     Task<IEnumerable<BulkVoucherCandidateRow>> GetCandidatesAsync(string? description);
     Task<IReadOnlyList<string>> CreateAsync(DateTime voucherDate, string budgetLink, string description,
-        IReadOnlyDictionary<string, decimal> amountsByOfficial);
+        IReadOnlyDictionary<string, decimal> amountsByOfficial, string createdBy);
 }
 
 public class BulkVoucherService : IBulkVoucherService
@@ -59,7 +59,7 @@ public class BulkVoucherService : IBulkVoucherService
     // description, is refused rather than silently skipped, so the
     // Treasurer never ends up with fewer vouchers than they confirmed.
     public async Task<IReadOnlyList<string>> CreateAsync(DateTime voucherDate, string budgetLink, string description,
-        IReadOnlyDictionary<string, decimal> amountsByOfficial)
+        IReadOnlyDictionary<string, decimal> amountsByOfficial, string createdBy)
     {
         description = description.Trim();
 
@@ -96,11 +96,11 @@ public class BulkVoucherService : IBulkVoucherService
                 DECLARE @Inserted TABLE (Voucher_ID NVARCHAR(20));
                 INSERT INTO Vouchers
                     (VoucherDate, Transaction_Type, Budget_Link, Official_Link, Amount,
-                     [Description], Payee_Category, Is_Travel_Expense)
+                     [Description], Payee_Category, Is_Travel_Expense, Created_By)
                 OUTPUT INSERTED.Voucher_ID INTO @Inserted
                 VALUES
                     (@VoucherDate, 'Expense', @BudgetLink, @OfficialId, @Amount,
-                     @Description, 'Official', 0);
+                     @Description, 'Official', 0, @CreatedBy);
                 SELECT Voucher_ID FROM @Inserted;";
 
             var voucherIds = new List<string>();
@@ -112,7 +112,8 @@ public class BulkVoucherService : IBulkVoucherService
                     BudgetLink = budgetLink,
                     OfficialId = c.OfficialID,
                     Amount = amountsByOfficial[c.OfficialID],
-                    Description = description
+                    Description = description,
+                    CreatedBy = createdBy
                 }, transaction);
                 voucherIds.Add(id!);
             }

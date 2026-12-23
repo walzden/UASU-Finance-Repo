@@ -148,11 +148,11 @@ public class DebtPaymentService : IDebtPaymentService
                 DECLARE @Inserted TABLE (Voucher_ID NVARCHAR(20));
                 INSERT INTO Vouchers
                     (VoucherDate, Transaction_Type, Budget_Link, Official_Link, Amount,
-                     [Description], Payee_Category, Debt_link, Is_Travel_Expense)
+                     [Description], Payee_Category, Debt_link, Is_Travel_Expense, Created_By)
                 OUTPUT INSERTED.Voucher_ID INTO @Inserted
                 VALUES
                     (@VoucherDate, 'Expense', @BudgetLink, @OfficialId, @Amount,
-                     @Description, 'Official', @DebtLink, 0);
+                     @Description, 'Official', @DebtLink, 0, @CreatedBy);
                 SELECT Voucher_ID FROM @Inserted;";
 
             var voucherIds = new List<string>();
@@ -167,7 +167,8 @@ public class DebtPaymentService : IDebtPaymentService
                     OfficialId = plan.OfficialID,
                     plan.Amount,
                     plan.Description,
-                    DebtLink = plan.Debts.Count == 1 ? plan.Debts[0].Debt_ID : null
+                    DebtLink = plan.Debts.Count == 1 ? plan.Debts[0].Debt_ID : null,
+                    CreatedBy = preparedBy
                 }, transaction);
                 voucherIds.Add(voucherId!);
 
