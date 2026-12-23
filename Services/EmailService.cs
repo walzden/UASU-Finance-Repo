@@ -54,12 +54,12 @@ public class SmtpEmailService : IEmailService
         var username = _configuration["EmailSettings:Username"];
         var password = _configuration["EmailSettings:Password"];
         var fromAddress = _configuration["EmailSettings:FromAddress"] ?? username ?? "no-reply@uasu.example";
-        var fromName = _configuration["EmailSettings:FromName"] ?? "MMU UASU Finance App";
+        var fromName = _configuration["EmailSettings:FromName"] ?? "UASU MMU Chapter Finance Web App";
 
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(fromName, fromAddress));
         message.To.Add(new MailboxAddress(recipientName, toEmail));
-        message.Subject = "Verify your MMU UASU Finance App login";
+        message.Subject = "Verify your UASU MMU Chapter Finance Web App login";
         message.Body = new TextPart("plain")
         {
             Text = $"Hello {recipientName},\n\nYour verification code is: {code}\n\n" +
