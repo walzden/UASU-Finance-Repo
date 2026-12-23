@@ -127,3 +127,13 @@ a:hover {
 .formr-serial-stamp .formr-serial-no { font-size: .7em; letter-spacing: 0; margin-right: .3em; }
 /* Form V (Aggregated): a Form R that hasn't had a serial issued yet. */
 .formr-serial-pending { color: #6c757d; }
+
+/* Compact navbar brand: logo + short name; the full name is in the tab title and tooltip. */
+.navbar-brand-logo {
+    height: 32px;
+    width: 32px;
+    object-fit: contain;
+    background: #fff;
+    border-radius: 6px;
+    padding: 2px;
+}
