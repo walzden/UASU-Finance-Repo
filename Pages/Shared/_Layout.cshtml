@@ -13,7 +13,11 @@
 <body>
     <nav class="navbar navbar-expand-lg navbar-dark navbar-uasu mb-4">
         <div class="container">
-            <a class="navbar-brand" href="/">UASU MMU Chapter Finance Web App</a>
+            <a class="navbar-brand d-flex align-items-center gap-2" href="/" title="UASU MMU Chapter Finance Web App" aria-label="UASU MMU Chapter Finance Web App - home">
+                <img src="~/images/uasu-Logo.jpg" alt="" class="navbar-brand-logo"
+                     onerror="this.onerror=null; this.src='/images/uasu-logo-placeholder.svg';" />
+                <span>UASU MMU</span>
+            </a>
             @if (User.Identity?.IsAuthenticated == true)
             {
                 bool isTreasuryAdmin = User.IsInRole("Treasurer") || User.IsInRole("Deputy Treasurer");
