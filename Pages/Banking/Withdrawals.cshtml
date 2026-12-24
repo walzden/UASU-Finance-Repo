@@ -9,7 +9,7 @@
 }
 
 <form method="post" data-submit-once asp-page="/Banking/Withdrawals" class="row g-3 mb-4" style="max-width: 640px;">
-    @if (!ViewData.ModelState.IsValid)
+    @if (!ViewData.ModelState.IsValid && !Model.ReturnFormFailed)
     {
         <div class="col-12">
             <div class="alert alert-danger mb-0">
@@ -48,6 +48,107 @@
     </div>
 </form>
 
+<details class="mb-4" open="@(Model.ReturnFormFailed)">
+    <summary class="fw-semibold">Bank unused cash from a withdrawal</summary>
+    <p class="text-muted small mt-2 mb-3" style="max-width: 640px;">
+        Use this when cash drawn from the bank wasn't all spent and the rest was deposited back into the account,
+        e.g. Sh.10,000 withdrawn, Sh.8,000 paid out, Sh.2,000 banked. It moves the amount from Cash back to Bank
+        on the deposit date and takes it off the withdrawal's Remaining. It is not income. Only cash not yet paid out,
+        charged or out in a cash float can be banked; record any float cash as a float return first.
+    </p>
+    @if (!Model.WithdrawalsWithCash.Any())
+    {
+        <p class="text-muted">No withdrawal has unused cash left to bank.</p>
+    }
+    else
+    {
+        <form method="post" data-submit-once asp-page="/Banking/Withdrawals" asp-page-handler="Return" class="row g-3" style="max-width: 640px;">
+            @if (!ViewData.ModelState.IsValid && Model.ReturnFormFailed)
+            {
+                <div class="col-12">
+                    <div class="alert alert-danger mb-0">
+                        <div class="fw-semibold mb-1">Not saved &mdash; fix the fields marked in red:</div>
+                        <div asp-validation-summary="All" class="mb-0"></div>
+                    </div>
+                </div>
+            }
+            <div class="col-12">
+                <label class="form-label">Withdrawal the cash came from</label>
+                <select asp-for="ReturnInput.Withdrawal_ID" class="form-select">
+                    <option value="">-- choose --</option>
+                    @foreach (var w in Model.WithdrawalsWithCash)
+                    {
+                        <option value="@w.Id">@w.Label</option>
+                    }
+                </select>
+                <span asp-validation-for="ReturnInput.Withdrawal_ID"></span>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Date deposited</label>
+                <input asp-for="ReturnInput.Return_Date" type="date" class="form-control" />
+                <span asp-validation-for="ReturnInput.Return_Date"></span>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Amount deposited (Sh.)</label>
+                <input asp-for="ReturnInput.Amount" type="number" step="0.01" class="form-control" />
+                <span asp-validation-for="ReturnInput.Amount"></span>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Deposit slip / bank reference</label>
+                <input asp-for="ReturnInput.Reference_No" class="form-control" />
+                <span asp-validation-for="ReturnInput.Reference_No"></span>
+            </div>
+            <div class="col-12">
+                <label class="form-label">Notes</label>
+                <textarea asp-for="ReturnInput.Notes" class="form-control" rows="2"></textarea>
+                <span asp-validation-for="ReturnInput.Notes"></span>
+            </div>
+            <div class="col-12">
+                <button type="submit" class="btn btn-primary">Record Deposit</button>
+            </div>
+        </form>
+    }
+
+    @if (Model.Returns.Any())
+    {
+        <h6 class="mt-4">Unused cash banked</h6>
+        <table class="table table-sm table-bordered align-middle" style="max-width: 960px;">
+            <thead class="table-light">
+                <tr>
+                    <th>Deposit</th>
+                    <th>Date</th>
+                    <th>Withdrawal</th>
+                    <th class="text-end">Amount (Sh.)</th>
+                    <th>Reference</th>
+                    <th>Notes</th>
+                    <th>Recorded by</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Model.Returns)
+                {
+                    <tr>
+                        <td>@r.Return_ID</td>
+                        <td>@r.Return_Date.ToString("yyyy-MM-dd")</td>
+                        <td>@r.Withdrawal_ID</td>
+                        <td class="text-end">@r.Amount.ToString("N2")</td>
+                        <td>@r.Reference_No</td>
+                        <td>@r.Notes</td>
+                        <td>@r.RecordedByName</td>
+                        <td>
+                            <form method="post" asp-page-handler="DeleteReturn" asp-route-returnId="@r.Return_ID"
+                                  onsubmit="return confirm('Remove deposit @r.Return_ID? Only do this if it was entered by mistake.');">
+                                <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</details>
+
 <h5>Recent Withdrawals</h5>
 @if (!Model.Withdrawals.Any())
 {
@@ -66,6 +167,7 @@ else
                 <th class="text-end">Amount (Sh.)</th>
                 <th class="text-end">Allocated to Payments (Sh.)</th>
                 <th class="text-end">Charges (Sh.)</th>
+                <th class="text-end" title="Unused cash deposited back into the bank">Returned to Bank (Sh.)</th>
                 <th class="text-end">Remaining (Sh.)</th>
                 <th class="text-end" title="Part of Remaining handed out in cash floats and not yet settled or returned">of which in Cash Floats (Sh.)</th>
             </tr>
@@ -81,6 +183,7 @@ else
                     <td class="text-end">@w.Amount.ToString("N2")</td>
                     <td class="text-end">@w.Allocated.ToString("N2")</td>
                     <td class="text-end">@w.Charges.ToString("N2")</td>
+                    <td class="text-end">@(w.Returned > 0 ? w.Returned.ToString("N2") : "")</td>
                     <td class="text-end @(w.Remaining > 0 ? "text-warning" : "text-success")">@w.Remaining.ToString("N2")</td>
                     <td class="text-end">@(w.InFloats > 0 ? w.InFloats.ToString("N2") : "")</td>
                 </tr>

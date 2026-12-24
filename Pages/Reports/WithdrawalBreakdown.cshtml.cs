@@ -267,7 +267,7 @@ public class WithdrawalBreakdownModel : PageModel
         using var workbook = new XLWorkbook();
 
         var summary = workbook.Worksheets.Add("Summary");
-        string[] summaryHeaders = { "Withdrawal", "Date", "Reference No", "Bank Account", "Description", "Amount", "Allocated", "Charges", "Remaining" };
+        string[] summaryHeaders = { "Withdrawal", "Date", "Reference No", "Bank Account", "Description", "Amount", "Allocated", "Charges", "Returned to Bank", "Remaining" };
         for (var i = 0; i < summaryHeaders.Length; i++)
             summary.Cell(1, i + 1).Value = summaryHeaders[i];
 
@@ -284,19 +284,21 @@ public class WithdrawalBreakdownModel : PageModel
             summary.Cell(row, 6).Value = w.Amount;
             summary.Cell(row, 7).Value = w.Allocated;
             summary.Cell(row, 8).Value = w.Charges;
-            summary.Cell(row, 9).Value = w.Remaining;
+            summary.Cell(row, 9).Value = w.Returned;
+            summary.Cell(row, 10).Value = w.Remaining;
             row++;
         }
         summary.Cell(row, 1).Value = "Total";
         summary.Cell(row, 6).Value = withdrawals.Sum(w => w.Amount);
         summary.Cell(row, 7).Value = withdrawals.Sum(w => w.Allocated);
         summary.Cell(row, 8).Value = withdrawals.Sum(w => w.Charges);
-        summary.Cell(row, 9).Value = withdrawals.Sum(w => w.Remaining);
+        summary.Cell(row, 9).Value = withdrawals.Sum(w => w.Returned);
+        summary.Cell(row, 10).Value = withdrawals.Sum(w => w.Remaining);
 
         summary.Range(1, 1, 1, summaryHeaders.Length).Style.Font.Bold = true;
         summary.Range(row, 1, row, summaryHeaders.Length).Style.Font.Bold = true;
         summary.Column(2).Style.DateFormat.Format = "yyyy-mm-dd";
-        summary.Range(2, 6, row, 9).Style.NumberFormat.Format = "#,##0.00";
+        summary.Range(2, 6, row, 10).Style.NumberFormat.Format = "#,##0.00";
         summary.Columns().AdjustToContents();
 
         var detail = workbook.Worksheets.Add("Detail");

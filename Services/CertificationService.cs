@@ -101,6 +101,13 @@ public class CertificationService : ICertificationService
                 FROM BankWithdrawals
                 WHERE Withdrawal_Date <= @MonthEnd
             ),
+            Redeposited AS (
+                -- Unused withdrawn cash banked again (SQL/044): the
+                -- reverse contra, Cash down and Bank up on Return_Date.
+                SELECT ISNULL(SUM(Amount), 0) AS Total
+                FROM BankWithdrawalReturns
+                WHERE Return_Date <= @MonthEnd
+            ),
             Charged AS (
                 SELECT ISNULL(SUM(pc.Charge_Amount), 0) AS Total
                 FROM PaymentCharges pc
@@ -134,6 +141,7 @@ public class CertificationService : ICertificationService
                 (
                     (SELECT Cash FROM Opening)
                     + (SELECT Total FROM Withdrawn)
+                    - (SELECT Total FROM Redeposited)
                     + ISNULL((SELECT SUM(CASE WHEN Transaction_Type = 'Income' THEN Amount_Paid ELSE -Amount_Paid END)
                               FROM PaymentDirection WHERE IsCashBucket = 1), 0)
                     - (SELECT Total FROM CashCharged)
@@ -143,6 +151,7 @@ public class CertificationService : ICertificationService
                     + ISNULL((SELECT SUM(CASE WHEN Transaction_Type = 'Income' THEN Amount_Paid ELSE -Amount_Paid END)
                             FROM PaymentDirection WHERE IsCashBucket = 0), 0)
                     - (SELECT Total FROM Withdrawn)
+                    + (SELECT Total FROM Redeposited)
                     - (SELECT Total FROM Charged)
                     - (SELECT Total FROM AccountCharged)
                 ) AS BankBalance;";

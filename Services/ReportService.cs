@@ -309,6 +309,13 @@ public class ReportService : IReportService
 
                 UNION ALL
 
+                -- Reverse contra (SQL/044): unused withdrawn cash banked
+                -- again - leaves Cash and enters Bank on one line.
+                SELECT Return_Date, 'Unused cash banked (' + Withdrawal_ID + ')', Return_ID, 0, Amount, Amount, 0, 3
+                FROM BankWithdrawalReturns
+
+                UNION ALL
+
                 -- Same-day fees of the same type (e.g. several M-PESA Fee
                 -- charges on one date) collapse into one line, same
                 -- reasoning as the voucher grouping above.
