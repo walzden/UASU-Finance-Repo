@@ -254,7 +254,7 @@ else
                             }
                             else
                             {
-                                <td>@(r.Item == "Cash Withdrawal" ? r.VoucherOrReceiptNo : UASU_VoucherApprovals.Pages.Reports.CashBookModel.ShortVoucherNo(r.VoucherOrReceiptNo))</td>
+                                <td>@(r.Item == "Cash Withdrawal" || r.VoucherOrReceiptNo?.StartsWith("RTB-") == true ? r.VoucherOrReceiptNo : UASU_VoucherApprovals.Pages.Reports.CashBookModel.ShortVoucherNo(r.VoucherOrReceiptNo))</td>
                             }
                             <td class="text-end">@(r.ReceivedCash > 0 ? r.ReceivedCash.ToString("N2") : "")</td>
                             <td class="text-end">@(r.ReceivedBank > 0 ? r.ReceivedBank.ToString("N2") : "")</td>

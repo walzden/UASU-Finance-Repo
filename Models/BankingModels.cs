@@ -16,6 +16,37 @@ public class BankWithdrawalInputModel
     public string? Notes { get; set; }
 }
 
+// Unused cash from a withdrawal deposited back into the bank (SQL/044).
+public class WithdrawalReturnInputModel
+{
+    [Required(ErrorMessage = "Choose the withdrawal the cash came from.")]
+    public string Withdrawal_ID { get; set; } = string.Empty;
+
+    [Required]
+    public DateTime Return_Date { get; set; } = DateTime.Today;
+
+    [Required]
+    [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be greater than zero.")]
+    public decimal Amount { get; set; }
+
+    [MaxLength(50)]
+    public string? Reference_No { get; set; }
+
+    [MaxLength(255)]
+    public string? Notes { get; set; }
+}
+
+public class WithdrawalReturnRow
+{
+    public string Return_ID { get; set; } = string.Empty;
+    public string Withdrawal_ID { get; set; } = string.Empty;
+    public DateTime Return_Date { get; set; }
+    public decimal Amount { get; set; }
+    public string? Reference_No { get; set; }
+    public string? Notes { get; set; }
+    public string? RecordedByName { get; set; }
+}
+
 // One row of the withdrawals list, with how much of it has already
 // been tied to payments and how much is still unallocated.
 public class WithdrawalListRow
@@ -25,6 +56,10 @@ public class WithdrawalListRow
     public decimal Amount { get; set; }
     public decimal Allocated { get; set; }
     public decimal Charges { get; set; }
+
+    // Unused cash deposited back into the bank (SQL/044). Amount =
+    // Allocated + Charges + Returned + Remaining.
+    public decimal Returned { get; set; }
     public decimal Remaining { get; set; }
 
     // Part of Remaining handed out in cash floats and not yet settled or

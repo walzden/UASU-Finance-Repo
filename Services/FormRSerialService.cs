@@ -362,6 +362,9 @@ public class FormRSerialService : IFormRSerialService
             SELECT Withdrawal_Date, 'Cash Withdrawal', Withdrawal_ID, Amount, 0, 0, Amount, 2
             FROM BankWithdrawals
             UNION ALL
+            SELECT Return_Date, 'Unused cash banked (' + Withdrawal_ID + ')', Return_ID, 0, Amount, Amount, 0, 4
+            FROM BankWithdrawalReturns
+            UNION ALL
             SELECT MAX(Charge_Date), 'Bank charges',
                    CASE WHEN COUNT(*) = 1 THEN MAX(Charge_ID) ELSE CAST(COUNT(*) AS NVARCHAR(10)) + ' charges' END,
                    0, 0, 0, SUM(Charge_Amount), 5

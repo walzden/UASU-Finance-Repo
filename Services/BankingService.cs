@@ -10,6 +10,10 @@ public interface IBankingService
     Task<IEnumerable<WithdrawalListRow>> GetWithdrawalsAsync();
     Task<IEnumerable<SimpleOption>> GetWithdrawalsWithBalanceAsync();
     Task<IEnumerable<SimpleOption>> GetAllWithdrawalsAsync();
+
+    Task<string> RecordReturnAsync(WithdrawalReturnInputModel input, string recordedByOfficialId);
+    Task<IEnumerable<WithdrawalReturnRow>> GetReturnsAsync();
+    Task<bool> DeleteReturnAsync(string returnId);
     Task<IEnumerable<WithdrawalPaymentRow>> GetWithdrawalPaymentsAsync();
     Task<IEnumerable<WithdrawalPaymentLinkRow>> GetWithdrawalPaymentLinksAsync();
     Task<IEnumerable<WithdrawalPaymentVoucherRow>> GetWithdrawalPaymentVouchersAsync();
@@ -78,6 +82,7 @@ public class BankingService : IBankingService
             SELECT w.Withdrawal_ID, w.Withdrawal_Date, w.Amount, w.Reference_No, w.Bank_Account, w.Notes,
                    br.TotalAllocated AS Allocated,
                    br.TotalCharges AS Charges,
+                   br.TotalReturned AS Returned,
                    br.UnallocatedBalance AS Remaining,
                    ISNULL(fl.InFloats, 0) AS InFloats
             FROM BankWithdrawals w
@@ -120,6 +125,102 @@ public class BankingService : IBankingService
             ORDER BY br.Withdrawal_Date DESC;";
 
         return await conn.QueryAsync<SimpleOption>(sql);
+    }
+
+    // ------------------------------------------------------------------
+    // Unused withdrawn cash deposited back into the bank (SQL/044)
+    // ------------------------------------------------------------------
+
+    // trg_BankWithdrawalReturns_Validate refuses a deposit dated before
+    // its withdrawal, in the future or in a certified month, and one
+    // larger than what the withdrawal still has free (not paid out,
+    // charged, already deposited or out in a cash float).
+    //
+    // The same rules are checked here first, for a plain message and so a
+    // refused deposit doesn't use up an RTB number (the trigger fires
+    // after the sequence has handed one out).
+    public async Task<string> RecordReturnAsync(WithdrawalReturnInputModel input, string recordedByOfficialId)
+    {
+        using var conn = _db.CreateConnection();
+
+        var date = input.Return_Date.Date;
+        if (date > DateTime.Today)
+            throw new InvalidOperationException($"The deposit date ({date:d MMM yyyy}) is in the future.");
+
+        var w = await conn.QuerySingleOrDefaultAsync<(DateTime Withdrawal_Date, decimal Free)?>(@"
+            SELECT w.Withdrawal_Date, br.UnallocatedBalance - ISNULL(fl.InFloats, 0) AS Free
+            FROM BankWithdrawals w
+            INNER JOIN BankReconciliation br ON br.Withdrawal_ID = w.Withdrawal_ID
+            LEFT JOIN (
+                SELECT Withdrawal_ID, SUM(BookOutstanding) AS InFloats
+                FROM fn_CashFloatPosition('9999-12-31')
+                WHERE Withdrawal_ID IS NOT NULL
+                GROUP BY Withdrawal_ID
+            ) fl ON fl.Withdrawal_ID = w.Withdrawal_ID
+            WHERE w.Withdrawal_ID = @Id;", new { Id = input.Withdrawal_ID });
+        if (w is null)
+            throw new InvalidOperationException($"Withdrawal {input.Withdrawal_ID} was not found.");
+        if (date < w.Value.Withdrawal_Date.Date)
+            throw new InvalidOperationException(
+                $"The deposit date ({date:d MMM yyyy}) is before {input.Withdrawal_ID} was withdrawn ({w.Value.Withdrawal_Date:d MMM yyyy}).");
+        if (input.Amount > w.Value.Free)
+            throw new InvalidOperationException(
+                $"{input.Withdrawal_ID} has only Sh.{Math.Max(w.Value.Free, 0):N2} of unused cash left to bank (not paid out, charged, already banked or out in a cash float). " +
+                "Record any float cash as a float return first.");
+
+        var latest = await conn.QuerySingleOrDefaultAsync<(int Year, int Month)?>(@"
+            SELECT TOP 1 Period_Year, Period_Month FROM MonthlyCertifications
+            ORDER BY Period_Year DESC, Period_Month DESC;");
+        if (latest is { } c && (date.Year < c.Year || (date.Year == c.Year && date.Month <= c.Month)))
+        {
+            var certified = new DateTime(c.Year, c.Month, 1);
+            throw new InvalidOperationException(
+                $"{certified:MMMM yyyy} has already been certified, so a deposit can't be dated {date:d MMM yyyy} - it would change certified figures. " +
+                $"Date it {certified.AddMonths(1):d MMM yyyy} or later, and explain the late entry in that month's certification notes.");
+        }
+
+        // BankWithdrawalReturns has a trigger, so OUTPUT must go INTO a
+        // table variable rather than straight back to the client.
+        const string sql = @"
+            DECLARE @Inserted TABLE (Return_ID NVARCHAR(20));
+            INSERT INTO BankWithdrawalReturns (Withdrawal_ID, Return_Date, Amount, Reference_No, Notes, Recorded_By)
+            OUTPUT INSERTED.Return_ID INTO @Inserted
+            VALUES (@Withdrawal_ID, @Return_Date, @Amount, @Reference_No, @Notes, @RecordedBy);
+            SELECT Return_ID FROM @Inserted;";
+
+        return await conn.ExecuteScalarAsync<string>(sql, new
+        {
+            input.Withdrawal_ID,
+            Return_Date = date,
+            input.Amount,
+            Reference_No = string.IsNullOrWhiteSpace(input.Reference_No) ? null : input.Reference_No.Trim(),
+            Notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim(),
+            RecordedBy = recordedByOfficialId
+        }) ?? string.Empty;
+    }
+
+    public async Task<IEnumerable<WithdrawalReturnRow>> GetReturnsAsync()
+    {
+        using var conn = _db.CreateConnection();
+
+        const string sql = @"
+            SELECT r.Return_ID, r.Withdrawal_ID, r.Return_Date, r.Amount, r.Reference_No, r.Notes,
+                   o.FullName AS RecordedByName
+            FROM BankWithdrawalReturns r
+            LEFT JOIN Ref_Officials o ON o.OfficialID = r.Recorded_By
+            ORDER BY r.Return_Date DESC, r.Return_ID DESC;";
+
+        return await conn.QueryAsync<WithdrawalReturnRow>(sql);
+    }
+
+    // Only for a deposit entered by mistake; the trigger refuses one
+    // dated in a certified month.
+    public async Task<bool> DeleteReturnAsync(string returnId)
+    {
+        using var conn = _db.CreateConnection();
+        var rows = await conn.ExecuteAsync(
+            "DELETE FROM BankWithdrawalReturns WHERE Return_ID = @Id;", new { Id = returnId });
+        return rows > 0;
     }
 
     public async Task<IEnumerable<SimpleOption>> GetAllWithdrawalsAsync()
